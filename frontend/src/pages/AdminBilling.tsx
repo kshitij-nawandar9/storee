@@ -12,9 +12,10 @@ import {
   buildBillPdf,
   discountPercent,
   downloadFile,
-  lineAmount,
+  lineMrp,
   loadBills,
   nextBillNo,
+  percentOff,
   saveBill,
   whatsappLink,
   whatsappNumber,
@@ -37,6 +38,21 @@ const cardStyle = { background: '#FFFDF9', border: '1px solid #F0E0C6' };
 const labelClass = 'block text-xs font-semibold mb-1.5';
 const labelStyle = { color: '#6b635b' };
 
+/** A bill line while it is being edited: the discount and amount are kept as typed. */
+interface DraftLine extends Omit<BillLine, 'amount'> {
+  discountInput: string;
+  /** Empty means "MRP less the discount %"; otherwise the line amount typed by hand. */
+  amountInput: string;
+}
+
+const clampPercent = (input: string) => Math.min(100, Math.max(0, Number(input) || 0));
+
+/** What the customer pays for a line: the typed amount if there is one, else MRP less the line's discount. */
+const lineNet = (line: DraftLine) =>
+  line.amountInput.trim() !== ''
+    ? Math.max(0, Math.round(Number(line.amountInput) || 0))
+    : Math.round(lineMrp(line) * (1 - clampPercent(line.discountInput) / 100));
+
 const isToday = (iso: string) => new Date(iso).toDateString() === new Date().toDateString();
 
 export default function AdminBilling() {
@@ -48,9 +64,9 @@ export default function AdminBilling() {
   const [variantId, setVariantId] = useState('');
   const [quantity, setQuantity] = useState(1);
 
-  const [lines, setLines] = useState<BillLine[]>([]);
+  const [lines, setLines] = useState<DraftLine[]>([]);
   const [discountInput, setDiscountInput] = useState(String(DEFAULT_DISCOUNT_PERCENT));
-  // Empty means "use the discounted total"; otherwise the amount typed by hand.
+  // Empty means "use the sum of the items"; otherwise the total typed by hand.
   const [finalInput, setFinalInput] = useState('');
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
@@ -68,10 +84,10 @@ export default function AdminBilling() {
   const product = CATALOG.find((p) => p.id === productId);
   const variants = activeVariants(product);
 
-  const subtotal = lines.reduce((sum, line) => sum + lineAmount(line), 0);
-  const discountPct = Math.min(100, Math.max(0, Number(discountInput) || 0));
-  const discountedTotal = Math.round(subtotal * (1 - discountPct / 100));
-  const total = finalInput.trim() === '' ? discountedTotal : Math.max(0, Math.round(Number(finalInput) || 0));
+  const subtotal = lines.reduce((sum, line) => sum + lineMrp(line), 0);
+  const itemsTotal = lines.reduce((sum, line) => sum + lineNet(line), 0);
+  const total = finalInput.trim() === '' ? itemsTotal : Math.max(0, Math.round(Number(finalInput) || 0));
+  const rounding = total - itemsTotal;
   const totals = { subtotal, total };
   const discount = billDiscount(totals);
 
@@ -94,8 +110,8 @@ export default function AdminBilling() {
     setQuantity(1);
   };
 
-  // Changing the items makes a hand-typed total stale, so it falls back to the discounted total.
-  const updateLines = (next: BillLine[]) => {
+  // Changing the items makes a hand-typed total stale, so it falls back to the sum of the items.
+  const updateLines = (next: DraftLine[]) => {
     setLines(next);
     setFinalInput('');
   };
@@ -109,7 +125,11 @@ export default function AdminBilling() {
     const key = `${product.id}:${variant?.id || ''}`;
     const existing = lines.find((line) => line.key === key);
     if (existing) {
-      updateLines(lines.map((line) => (line.key === key ? { ...line, quantity: line.quantity + quantity } : line)));
+      updateLines(
+        lines.map((line) =>
+          line.key === key ? { ...line, quantity: line.quantity + quantity, amountInput: '' } : line
+        )
+      );
     } else {
       updateLines([
         ...lines,
@@ -119,16 +139,37 @@ export default function AdminBilling() {
           colorName: variant?.colorName || '',
           unitPrice: Math.round((variant?.price ?? product.basePrice) / 100),
           quantity,
+          discountInput,
+          amountInput: '',
         },
       ]);
     }
     setQuantity(1);
   };
 
+  const editLine = (key: string, change: (line: DraftLine) => DraftLine) =>
+    updateLines(lines.map((line) => (line.key === key ? change(line) : line)));
+
+  // A typed line amount belongs to the old quantity, so it falls back to the line's discount %.
   const changeLineQuantity = (key: string, delta: number) =>
-    updateLines(
-      lines.map((line) => (line.key === key ? { ...line, quantity: Math.max(1, line.quantity + delta) } : line))
-    );
+    editLine(key, (line) => ({ ...line, quantity: Math.max(1, line.quantity + delta), amountInput: '' }));
+
+  const setLineDiscount = (key: string, value: string) =>
+    editLine(key, (line) => ({ ...line, discountInput: value, amountInput: '' }));
+
+  // Typing an amount also rewrites the line's discount % to match it.
+  const setLineAmount = (key: string, value: string) =>
+    editLine(key, (line) => {
+      if (value.trim() === '') return { ...line, amountInput: '' };
+      const next = { ...line, amountInput: value };
+      return { ...next, discountInput: String(Math.max(0, percentOff(lineMrp(next), lineNet(next)))) };
+    });
+
+  // The bill-level discount is the default for new items and, when changed, is applied to every item.
+  const setBillDiscount = (value: string) => {
+    setDiscountInput(value);
+    updateLines(lines.map((line) => ({ ...line, discountInput: value, amountInput: '' })));
+  };
 
   const removeLine = (key: string) => updateLines(lines.filter((line) => line.key !== key));
 
@@ -138,8 +179,13 @@ export default function AdminBilling() {
       toast.error('Add at least one item');
       return null;
     }
+    const overpriced = lines.find((line) => lineNet(line) > lineMrp(line));
+    if (overpriced) {
+      toast.error(`${overpriced.productName}: amount is more than its MRP`);
+      return null;
+    }
     if (total > subtotal) {
-      toast.error('Final amount is more than the subtotal');
+      toast.error('Final amount is more than the MRP total');
       return null;
     }
     if (needsPhone && !whatsappNumber(customerPhone)) {
@@ -151,7 +197,14 @@ export default function AdminBilling() {
       ...meta,
       customerName: customerName.trim(),
       customerPhone: customerPhone.trim(),
-      lines,
+      lines: lines.map((line) => ({
+        key: line.key,
+        productName: line.productName,
+        colorName: line.colorName,
+        unitPrice: line.unitPrice,
+        quantity: line.quantity,
+        amount: lineNet(line),
+      })),
       subtotal,
       total,
       paymentMode,
@@ -292,12 +345,50 @@ export default function AdminBilling() {
                     <div className="min-w-0">
                       <p className="text-sm font-semibold" style={{ color: '#2a2220' }}>{line.productName}</p>
                       <p className="text-xs" style={{ color: '#8a7e78' }}>
-                        {line.colorName ? `${line.colorName} · ` : ''}{rupees(line.unitPrice)} each
+                        {line.colorName ? `${line.colorName} · ` : ''}MRP {rupees(line.unitPrice)} each
                       </p>
                     </div>
-                    <p className="text-sm font-semibold whitespace-nowrap" style={{ color: '#2a2220' }}>
-                      {rupees(lineAmount(line))}
-                    </p>
+                    <div className="text-right whitespace-nowrap">
+                      <p
+                        className="text-sm font-semibold"
+                        style={{ color: lineNet(line) > lineMrp(line) ? '#b3261e' : '#2a2220' }}
+                      >
+                        {rupees(lineNet(line))}
+                      </p>
+                      {lineNet(line) !== lineMrp(line) && (
+                        <p className="text-xs line-through" style={{ color: '#8a7e78' }}>{rupees(lineMrp(line))}</p>
+                      )}
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-3 mt-2">
+                    <div>
+                      <label className={labelClass} style={labelStyle} htmlFor={`disc-${line.key}`}>Discount %</label>
+                      <input
+                        id={`disc-${line.key}`}
+                        className="input"
+                        style={{ ...fieldStyle, padding: '0.55rem 0.9rem' }}
+                        type="number"
+                        inputMode="decimal"
+                        min={0}
+                        max={100}
+                        value={line.discountInput}
+                        onChange={(e) => setLineDiscount(line.key, e.target.value)}
+                      />
+                    </div>
+                    <div>
+                      <label className={labelClass} style={labelStyle} htmlFor={`amt-${line.key}`}>Amount (₹)</label>
+                      <input
+                        id={`amt-${line.key}`}
+                        className="input font-semibold"
+                        style={{ ...fieldStyle, padding: '0.55rem 0.9rem' }}
+                        type="number"
+                        inputMode="numeric"
+                        min={0}
+                        placeholder={String(lineNet({ ...line, amountInput: '' }))}
+                        value={line.amountInput}
+                        onChange={(e) => setLineAmount(line.key, e.target.value)}
+                      />
+                    </div>
                   </div>
                   <div className="flex items-center justify-between mt-2">
                     <div className="flex items-center rounded-full" style={{ border: '1.5px solid #F0E0C6' }}>
@@ -337,14 +428,18 @@ export default function AdminBilling() {
 
         {/* Totals */}
         <section className="rounded-2xl p-4 mb-4" style={cardStyle}>
-          <div className="flex justify-between text-sm mb-3" style={{ color: '#4a443e' }}>
-            <span>Subtotal</span>
+          <div className="flex justify-between text-sm mb-1.5" style={{ color: '#4a443e' }}>
+            <span>MRP total</span>
             <span className="font-semibold">{rupees(subtotal)}</span>
+          </div>
+          <div className="flex justify-between text-sm mb-3" style={{ color: '#4a443e' }}>
+            <span>After item discounts</span>
+            <span className="font-semibold">{rupees(itemsTotal)}</span>
           </div>
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className={labelClass} style={labelStyle} htmlFor="bill-discount">Discount %</label>
+              <label className={labelClass} style={labelStyle} htmlFor="bill-discount">Discount % (all items)</label>
               <input
                 id="bill-discount"
                 className="input"
@@ -354,10 +449,7 @@ export default function AdminBilling() {
                 min={0}
                 max={100}
                 value={discountInput}
-                onChange={(e) => {
-                  setDiscountInput(e.target.value);
-                  setFinalInput('');
-                }}
+                onChange={(e) => setBillDiscount(e.target.value)}
               />
             </div>
             <div>
@@ -369,16 +461,22 @@ export default function AdminBilling() {
                 type="number"
                 inputMode="numeric"
                 min={0}
-                placeholder={String(discountedTotal)}
+                placeholder={String(itemsTotal)}
                 value={finalInput}
                 onChange={(e) => setFinalInput(e.target.value)}
               />
             </div>
           </div>
 
+          {rounding !== 0 && (
+            <div className="flex justify-between text-sm mt-3" style={{ color: '#4a443e' }}>
+              <span>Round off</span>
+              <span className="font-semibold">{rounding < 0 ? '-' : '+'}{rupees(Math.abs(rounding))}</span>
+            </div>
+          )}
           <div className="flex justify-between text-sm mt-3" style={{ color: total > subtotal ? '#b3261e' : '#4a443e' }}>
             <span>
-              {total > subtotal ? 'Final amount is above the subtotal' : `Discount given (${discountPercent(totals)}%)`}
+              {total > subtotal ? 'Final amount is above the MRP total' : `Total discount (${discountPercent(totals)}%)`}
             </span>
             {total <= subtotal && <span className="font-semibold">-{rupees(discount)}</span>}
           </div>

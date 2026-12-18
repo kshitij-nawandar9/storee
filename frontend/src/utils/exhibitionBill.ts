@@ -9,6 +9,8 @@ export interface BillLine {
   colorName: string;
   unitPrice: number;
   quantity: number;
+  /** What the customer pays for this line, after its own discount. */
+  amount: number;
 }
 
 export type PaymentMode = 'UPI' | 'Cash';
@@ -32,13 +34,25 @@ const STORE_NAME = 'Storee';
 const STORE_PHONE = '+91 83295 29225';
 const STORE_INSTAGRAM = '@thestoree.in';
 
-export const lineAmount = (line: BillLine) => line.unitPrice * line.quantity;
+/** Line value at full price, before any discount. */
+export const lineMrp = (line: Pick<BillLine, 'unitPrice' | 'quantity'>) => line.unitPrice * line.quantity;
+
+/** Share of `full` that was taken off to reach `paid`, to one decimal place (20, 22.5, ...). */
+export const percentOff = (full: number, paid: number) =>
+  full > 0 ? Math.round(((full - paid) / full) * 1000) / 10 : 0;
+
+/** Sum of the line amounts, before any rounding of the bill total. */
+export const itemsTotal = (bill: Pick<Bill, 'lines'>) => bill.lines.reduce((sum, line) => sum + line.amount, 0);
+
+/** Difference between the charged total and the sum of the lines: negative when rounded down. */
+export const roundOff = (bill: Pick<Bill, 'lines' | 'total'>) => bill.total - itemsTotal(bill);
 
 export const billDiscount = (bill: Pick<Bill, 'subtotal' | 'total'>) => bill.subtotal - bill.total;
 
-/** Discount as a share of the subtotal, to one decimal place (20, 22.5, ...). */
-export const discountPercent = (bill: Pick<Bill, 'subtotal' | 'total'>) =>
-  bill.subtotal > 0 ? Math.round((billDiscount(bill) / bill.subtotal) * 1000) / 10 : 0;
+/** Overall discount as a share of the subtotal. */
+export const discountPercent = (bill: Pick<Bill, 'subtotal' | 'total'>) => percentOff(bill.subtotal, bill.total);
+
+const signedRupees = (amount: number) => `${amount < 0 ? '-' : '+'}₹${formatRupees(Math.abs(amount))}`;
 
 const formatRupees = (amount: number) => amount.toLocaleString('en-IN');
 
@@ -82,18 +96,21 @@ export function whatsappNumber(phone: string): string {
 
 export function billMessage(bill: Bill): string {
   const discount = billDiscount(bill);
-  const rows = bill.lines.map(
-    (line, i) =>
-      `${i + 1}. ${line.productName}${line.colorName ? ` (${line.colorName})` : ''} x ${line.quantity} = ₹${formatRupees(lineAmount(line))}`
-  );
+  const rounding = roundOff(bill);
+  const rows = bill.lines.map((line, i) => {
+    const mrp = lineMrp(line);
+    const was = line.amount < mrp ? ` (MRP ₹${formatRupees(mrp)}, ${percentOff(mrp, line.amount)}% off)` : '';
+    return `${i + 1}. ${line.productName}${line.colorName ? ` (${line.colorName})` : ''} x ${line.quantity} = ₹${formatRupees(line.amount)}${was}`;
+  });
   return [
     `Hi ${bill.customerName || 'there'}, thank you for shopping with ${STORE_NAME}!`,
     '',
     `*Bill ${bill.billNo}* · ${formatDate(bill.createdAt)}`,
     ...rows,
     '',
-    `Subtotal: ₹${formatRupees(bill.subtotal)}`,
-    ...(discount > 0 ? [`Discount (${discountPercent(bill)}%): -₹${formatRupees(discount)}`] : []),
+    `MRP total: ₹${formatRupees(bill.subtotal)}`,
+    ...(rounding !== 0 ? [`Round off: ${signedRupees(rounding)}`] : []),
+    ...(discount > 0 ? [`You saved: ₹${formatRupees(discount)} (${discountPercent(bill)}%)`] : []),
     `*Total paid: ₹${formatRupees(bill.total)}* (${bill.paymentMode})`,
     '',
     `Follow us on Instagram ${STORE_INSTAGRAM}`,
@@ -147,8 +164,9 @@ export async function buildBillPdf(bill: Bill): Promise<File> {
   const pageHeight = 210;
   const left = 12;
   const right = pageWidth - 12;
-  const qtyX = 94;
-  const rateX = 114;
+  const qtyX = 76;
+  const rateX = 93;
+  const discX = 110;
   const bottom = pageHeight - 26;
   // The built-in PDF fonts have no rupee glyph, so amounts are written with "Rs."
   const money = (amount: number) => `Rs. ${formatRupees(amount)}`;
@@ -204,14 +222,15 @@ export async function buildBillPdf(bill: Bill): Promise<File> {
     font('bold', 8, [255, 255, 255]);
     doc.text('ITEM', left + 4, y + 5.3);
     doc.text('QTY', qtyX, y + 5.3, { align: 'right' });
-    doc.text('RATE', rateX, y + 5.3, { align: 'right' });
+    doc.text('MRP', rateX, y + 5.3, { align: 'right' });
+    doc.text('DISC', discX, y + 5.3, { align: 'right' });
     doc.text('AMOUNT', right - 4, y + 5.3, { align: 'right' });
     y += 8;
   };
   tableHeader();
 
   bill.lines.forEach((line, i) => {
-    const name: string[] = doc.splitTextToSize(line.productName, qtyX - left - 16);
+    const name: string[] = doc.splitTextToSize(line.productName, qtyX - left - 14);
     const rowHeight = name.length * 4.4 + (line.colorName ? 4.2 : 0) + 5;
     if (y + rowHeight > bottom) {
       doc.addPage();
@@ -232,8 +251,10 @@ export async function buildBillPdf(bill: Bill): Promise<File> {
     font('normal', 9.5);
     doc.text(String(line.quantity), qtyX, textY, { align: 'right' });
     doc.text(formatRupees(line.unitPrice), rateX, textY, { align: 'right' });
+    const off = percentOff(lineMrp(line), line.amount);
+    doc.text(off > 0 ? `${off}%` : '-', discX, textY, { align: 'right' });
     font('bold', 9.5);
-    doc.text(formatRupees(lineAmount(line)), right - 4, textY, { align: 'right' });
+    doc.text(formatRupees(line.amount), right - 4, textY, { align: 'right' });
     y += rowHeight;
   });
 
@@ -241,7 +262,7 @@ export async function buildBillPdf(bill: Bill): Promise<File> {
   doc.setLineWidth(0.3);
   doc.line(left, y, right, y);
 
-  if (y + 34 > bottom) {
+  if (y + 40 > bottom) {
     doc.addPage();
     y = 14;
   }
@@ -255,9 +276,11 @@ export async function buildBillPdf(bill: Bill): Promise<File> {
     doc.text(value, right - 4, y, { align: 'right' });
     y += 6;
   };
-  const discount = billDiscount(bill);
-  totalRow('Subtotal', money(bill.subtotal));
-  if (discount > 0) totalRow(`Discount (${discountPercent(bill)}%)`, `- ${money(discount)}`, [31, 143, 78]);
+  const itemDiscount = bill.subtotal - itemsTotal(bill);
+  const rounding = roundOff(bill);
+  totalRow('MRP total', money(bill.subtotal));
+  if (itemDiscount > 0) totalRow('Discount', `- ${money(itemDiscount)}`, [31, 143, 78]);
+  if (rounding !== 0) totalRow('Round off', `${rounding < 0 ? '-' : '+'} ${money(Math.abs(rounding))}`);
 
   doc.setFillColor(...NAVY);
   doc.roundedRect(totalsLeft - 4, y - 2, right - totalsLeft + 4, 11, 2, 2, 'F');
@@ -265,6 +288,11 @@ export async function buildBillPdf(bill: Bill): Promise<File> {
   doc.text('TOTAL', totalsLeft, y + 5.2);
   font('bold', 13, [255, 255, 255]);
   doc.text(money(bill.total), right - 4, y + 5.6, { align: 'right' });
+  const saved = billDiscount(bill);
+  if (saved > 0) {
+    font('bold', 8.5, [31, 143, 78]);
+    doc.text(`You saved ${money(saved)} (${discountPercent(bill)}%)`, right - 4, y + 15, { align: 'right' });
+  }
 
   // Footer, pinned to the bottom of the last page.
   const footerY = pageHeight - 18;
