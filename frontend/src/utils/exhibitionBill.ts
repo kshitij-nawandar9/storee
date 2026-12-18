@@ -183,26 +183,40 @@ export function whatsappNumber(phone: string): string {
   return '';
 }
 
+/**
+ * The bill as a WhatsApp message. *bold*, _italic_ and ~strikethrough~ are WhatsApp's own markup.
+ * Each item is a short block of its own, so it reads well in a narrow chat bubble; lines never
+ * start with "1." because WhatsApp turns those into an indented list.
+ */
 export function billMessage(bill: Bill): string {
   const discount = billDiscount(bill);
   const rounding = roundOff(bill);
-  const rows = bill.lines.map((line, i) => {
+  const items = bill.lines.flatMap((line) => {
     const mrp = lineMrp(line);
-    const was = line.amount < mrp ? ` (MRP ₹${formatRupees(mrp)}, ${percentOff(mrp, line.amount)}% off)` : '';
-    return `${i + 1}. ${line.productName}${line.colorName ? ` (${line.colorName})` : ''} x ${line.quantity} = ₹${formatRupees(line.amount)}${was}`;
+    const price =
+      line.amount < mrp
+        ? `~₹${formatRupees(mrp)}~ *₹${formatRupees(line.amount)}*  _${percentOff(mrp, line.amount)}% off_`
+        : `*₹${formatRupees(line.amount)}*`;
+    return [
+      `*${line.productName}*${line.colorName ? ` · ${line.colorName}` : ''}`,
+      `Qty ${line.quantity} · ${price}`,
+      '',
+    ];
   });
   return [
-    `Hi ${bill.customerName || 'there'}, thank you for shopping with ${STORE_NAME}!`,
+    `Hi ${bill.customerName || 'there'}, thank you for shopping with *${STORE_NAME}*!`,
     '',
-    `*Bill ${bill.billNo}* · ${formatDate(bill.createdAt)}`,
-    ...rows,
+    `*Invoice ${bill.billNo}*`,
+    formatDate(bill.createdAt),
     '',
+    ...items,
+    '--------------------',
     `MRP total: ₹${formatRupees(bill.subtotal)}`,
     ...(rounding !== 0 ? [`Round off: ${signedRupees(rounding)}`] : []),
     ...(discount > 0 ? [`You saved: ₹${formatRupees(discount)} (${discountPercent(bill)}%)`] : []),
-    `*Total paid: ₹${formatRupees(bill.total)}* (${bill.paymentMode})`,
+    `*Total paid: ₹${formatRupees(bill.total)}* · ${bill.paymentMode}`,
     '',
-    `Follow us on Instagram ${STORE_INSTAGRAM}`,
+    `Follow us on Instagram: https://instagram.com/${STORE_INSTAGRAM.replace('@', '')}`,
   ].join('\n');
 }
 
