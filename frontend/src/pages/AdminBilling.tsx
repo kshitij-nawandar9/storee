@@ -75,6 +75,8 @@ export default function AdminBilling() {
   const [saved, setSaved] = useState<{ billNo: string; createdAt: string } | null>(null);
   const [bills, setBills] = useState<Bill[]>(loadBills);
   const [busy, setBusy] = useState(false);
+  // The item amount field being typed in, kept as raw text so it can be cleared and retyped.
+  const [amountDraft, setAmountDraft] = useState<{ key: string; text: string } | null>(null);
 
   useEffect(() => {
     if (authLoading) return;
@@ -384,9 +386,16 @@ export default function AdminBilling() {
                         type="number"
                         inputMode="numeric"
                         min={0}
-                        placeholder={String(lineNet({ ...line, amountInput: '' }))}
-                        value={line.amountInput}
-                        onChange={(e) => setLineAmount(line.key, e.target.value)}
+                        value={amountDraft?.key === line.key ? amountDraft.text : String(lineNet(line))}
+                        onFocus={(e) => {
+                          setAmountDraft({ key: line.key, text: String(lineNet(line)) });
+                          e.target.select();
+                        }}
+                        onChange={(e) => {
+                          setAmountDraft({ key: line.key, text: e.target.value });
+                          setLineAmount(line.key, e.target.value);
+                        }}
+                        onBlur={() => setAmountDraft(null)}
                       />
                     </div>
                   </div>
