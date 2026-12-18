@@ -3,10 +3,8 @@ import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { CloudOff, Download, FilePlus2, MessageCircle, Minus, Plus, Send, Trash2 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
-import { PRODUCTS_DATA } from '@/data/products';
+import { billingCatalog } from '@/data/billingCatalog';
 import { getAdminBills, saveAdminBill } from '@/services/api';
-import { RAKHI_HAMPERS } from '@/data/hampers';
-import type { Product } from '@/types';
 import {
   DEFAULT_DISCOUNT_PERCENT,
   billDiscount,
@@ -31,9 +29,7 @@ import {
 
 const ADMIN_EMAILS = ['thestoree.in@gmail.com', 'nawandar.kshitij@gmail.com', 'rajal.rathi293@gmail.com'];
 
-const CATALOG: Product[] = [...PRODUCTS_DATA, ...RAKHI_HAMPERS].filter((p) => p.isActive);
-
-const activeVariants = (product?: Product) => (product?.variants || []).filter((v) => v.isActive);
+const CATALOG = billingCatalog(DEFAULT_DISCOUNT_PERCENT);
 
 const rupees = (amount: number) => `₹${amount.toLocaleString('en-IN')}`;
 
@@ -52,11 +48,15 @@ interface DraftLine extends Omit<BillLine, 'amount'> {
 
 const clampPercent = (input: string) => Math.min(100, Math.max(0, Number(input) || 0));
 
-/** What the customer pays for a line: the typed amount if there is one, else MRP less the line's discount. */
+/**
+ * What the customer pays for a line: the typed amount if there is one, else MRP less the line's
+ * discount. The discount is taken off one piece and rounded to a rupee, then multiplied, so three
+ * pieces always cost three times one piece.
+ */
 const lineNet = (line: DraftLine) =>
   line.amountInput.trim() !== ''
     ? Math.max(0, Math.round(Number(line.amountInput) || 0))
-    : Math.round(lineMrp(line) * (1 - clampPercent(line.discountInput) / 100));
+    : Math.round(line.unitPrice * (1 - clampPercent(line.discountInput) / 100)) * line.quantity;
 
 /**
  * Spread a typed bill total across the items, in proportion to what each one currently costs,
@@ -94,12 +94,13 @@ export default function AdminBilling() {
   const isAdmin = user && ADMIN_EMAILS.includes(user.email?.toLowerCase() || '');
 
   const [productId, setProductId] = useState('');
-  const [variantId, setVariantId] = useState('');
+  const [print, setPrint] = useState('');
   const [quantity, setQuantity] = useState(1);
 
   const [lines, setLines] = useState<DraftLine[]>([]);
-  // The discount % given to newly added items.
-  const [discountInput, setDiscountInput] = useState(String(DEFAULT_DISCOUNT_PERCENT));
+  // A discount % typed for the whole bill, which newly added items also get.
+  // Null means each new item gets its own discount, from its MRP and selling price.
+  const [discountInput, setDiscountInput] = useState<string | null>(null);
   // The bill-level fields while they are being typed in, kept as raw text. The final amount also
   // remembers the items as they were when typing began, so each keystroke re-spreads from there.
   const [billDiscountDraft, setBillDiscountDraft] = useState<string | null>(null);
@@ -165,21 +166,20 @@ export default function AdminBilling() {
   }, [isAdmin]);
 
   const product = CATALOG.find((p) => p.id === productId);
-  const variants = activeVariants(product);
 
   const subtotal = lines.reduce((sum, line) => sum + lineMrp(line), 0);
   // The total is always the sum of the item amounts; the bill-level fields edit the items.
   const total = lines.reduce((sum, line) => sum + lineNet(line), 0);
   const totals = { subtotal, total };
   const discount = billDiscount(totals);
-  // With no items yet, the field shows the discount that new items will get.
+  // With no items yet, the field shows the typed bill discount, if any.
   // When every item carries the same typed %, that is shown as is; otherwise the overall % actually given.
   const sharedDiscount =
     lines.length > 0 && lines.every((l) => l.amountInput === '' && l.discountInput === lines[0].discountInput)
       ? lines[0].discountInput
       : null;
   const billDiscountValue =
-    lines.length === 0 ? discountInput : sharedDiscount ?? String(Math.max(0, discountPercent(totals)));
+    lines.length === 0 ? discountInput ?? '' : sharedDiscount ?? String(Math.max(0, discountPercent(totals)));
 
   const todaysBills = useMemo(() => bills.filter((b) => isToday(b.createdAt)), [bills]);
   const todaysSales = todaysBills.reduce((sum, b) => sum + b.total, 0);
@@ -195,9 +195,7 @@ export default function AdminBilling() {
 
   const selectProduct = (id: string) => {
     setProductId(id);
-    const next = CATALOG.find((p) => p.id === id);
-    const options = activeVariants(next);
-    setVariantId((options.find((v) => v.isDefault) || options[0])?.id || '');
+    setPrint(CATALOG.find((p) => p.id === id)?.prints[0] || '');
     setQuantity(1);
   };
 
@@ -206,8 +204,7 @@ export default function AdminBilling() {
       toast.error('Select a product first');
       return;
     }
-    const variant = variants.find((v) => v.id === variantId);
-    const key = `${product.id}:${variant?.id || ''}`;
+    const key = `${product.id}:${print}`;
     const existing = lines.find((line) => line.key === key);
     if (existing) {
       setLines(
@@ -221,10 +218,10 @@ export default function AdminBilling() {
         {
           key,
           productName: product.name,
-          colorName: variant?.colorName || '',
-          unitPrice: Math.round((variant?.price ?? product.basePrice) / 100),
+          colorName: print,
+          unitPrice: product.mrp,
           quantity,
-          discountInput,
+          discountInput: discountInput ?? String(product.discountPercent),
           amountInput: '',
         },
       ]);
@@ -253,7 +250,7 @@ export default function AdminBilling() {
   // Typing a bill-level discount applies it to every item, and makes it the default for new items.
   const setBillDiscount = (value: string) => {
     setBillDiscountDraft(value);
-    setDiscountInput(value);
+    setDiscountInput(value.trim() === '' ? null : value);
     setLines(lines.map((line) => ({ ...line, discountInput: value, amountInput: '' })));
   };
 
@@ -375,13 +372,13 @@ export default function AdminBilling() {
 
   const startNewBill = () => {
     setLines([]);
-    setDiscountInput(String(DEFAULT_DISCOUNT_PERCENT));
+    setDiscountInput(null);
     setCustomerName('');
     setCustomerPhone('');
     setPaymentMode('UPI');
     setSaved(null);
     setProductId('');
-    setVariantId('');
+    setPrint('');
     setQuantity(1);
     window.scrollTo({ top: 0 });
   };
@@ -409,23 +406,25 @@ export default function AdminBilling() {
             <option value="">Select product</option>
             {CATALOG.map((p) => (
               <option key={p.id} value={p.id}>
-                {p.name} · {rupees(Math.round(p.basePrice / 100))}
+                {p.name} · {rupees(p.sellingPrice)} (MRP {rupees(p.mrp)})
               </option>
             ))}
           </select>
 
-          <label className={labelClass} style={labelStyle} htmlFor="bill-colour">Colour</label>
+          <label className={labelClass} style={labelStyle} htmlFor="bill-colour">Print</label>
           <select
             id="bill-colour"
             className="input mb-3"
             style={fieldStyle}
-            value={variantId}
-            onChange={(e) => setVariantId(e.target.value)}
-            disabled={variants.length === 0}
+            value={print}
+            onChange={(e) => setPrint(e.target.value)}
+            disabled={!product || product.prints.length === 0}
           >
-            {variants.length === 0 && <option value="">{product ? 'No colour options' : 'Select product first'}</option>}
-            {variants.map((v) => (
-              <option key={v.id} value={v.id}>{v.colorName}</option>
+            {(!product || product.prints.length === 0) && (
+              <option value="">{product ? 'No print options' : 'Select product first'}</option>
+            )}
+            {product?.prints.map((name) => (
+              <option key={name} value={name}>{name}</option>
             ))}
           </select>
 
@@ -575,6 +574,7 @@ export default function AdminBilling() {
                 inputMode="decimal"
                 min={0}
                 max={100}
+                placeholder="Per item"
                 value={billDiscountDraft ?? billDiscountValue}
                 onFocus={(e) => {
                   setBillDiscountDraft(billDiscountValue);
