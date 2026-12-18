@@ -12,7 +12,7 @@ import {
   getStoredOrderItemPrint,
 } from '@/utils/orderItems';
 
-const ADMIN_EMAILS = ['thestoree.in@gmail.com', 'nawandar.kshitij@gmail.com'];
+const ADMIN_EMAILS = ['thestoree.in@gmail.com', 'nawandar.kshitij@gmail.com', 'rajal.rathi293@gmail.com'];
 
 interface OrderItem {
   productId?: string;
