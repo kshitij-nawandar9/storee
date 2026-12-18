@@ -2,6 +2,7 @@ import axios, { AxiosError } from 'axios';
 import type { Product, ApiResponse } from '@/types';
 import { mockProducts } from '@/data/mockProducts';
 import type { CheckoutOrderItem } from '@/utils/orderItems';
+import { billFromApi, billToApi, type ApiBill, type Bill } from '@/utils/exhibitionBill';
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8080/api/v1';
 console.log('[API] Environment check:', {
@@ -298,6 +299,17 @@ export const updateOrderStatus = async (orderId: string, status: string): Promis
   const response = await api.put(`/admin/orders/${orderId}/status`, { status });
   console.log('[API] Order status update result:', { success: response.data?.success, orderId, status });
   return response.data;
+};
+
+// Exhibition bill APIs (admin)
+/** Save a bill to the server. Safe to repeat: the same bill id is updated, not duplicated. */
+export const saveAdminBill = async (bill: Bill): Promise<void> => {
+  await api.put(`/admin/bills/${bill.id}`, billToApi(bill));
+};
+
+export const getAdminBills = async (): Promise<Bill[]> => {
+  const response = await api.get<ApiResponse<{ bills: ApiBill[] }>>('/admin/bills');
+  return (response.data.data?.bills || []).map(billFromApi);
 };
 
 // Shiprocket shipping APIs (admin)
