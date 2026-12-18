@@ -95,6 +95,7 @@ export default function AdminBilling() {
 
   const [productId, setProductId] = useState('');
   const [print, setPrint] = useState('');
+  const [customText, setCustomText] = useState('');
   const [quantity, setQuantity] = useState(1);
 
   const [lines, setLines] = useState<DraftLine[]>([]);
@@ -196,6 +197,7 @@ export default function AdminBilling() {
   const selectProduct = (id: string) => {
     setProductId(id);
     setPrint(CATALOG.find((p) => p.id === id)?.prints[0] || '');
+    setCustomText('');
     setQuantity(1);
   };
 
@@ -204,7 +206,9 @@ export default function AdminBilling() {
       toast.error('Select a product first');
       return;
     }
-    const key = `${product.id}:${print}`;
+    const custom = customText.trim();
+    // Pieces with different customisation are separate items on the bill.
+    const key = `${product.id}:${print}${custom ? `:${custom.toLowerCase()}` : ''}`;
     const existing = lines.find((line) => line.key === key);
     if (existing) {
       setLines(
@@ -219,6 +223,7 @@ export default function AdminBilling() {
           key,
           productName: product.name,
           colorName: print,
+          ...(custom ? { customText: custom } : {}),
           unitPrice: product.mrp,
           quantity,
           discountInput: discountInput ?? String(product.discountPercent),
@@ -226,6 +231,7 @@ export default function AdminBilling() {
         },
       ]);
     }
+    setCustomText('');
     setQuantity(1);
   };
 
@@ -293,6 +299,7 @@ export default function AdminBilling() {
         key: line.key,
         productName: line.productName,
         colorName: line.colorName,
+        ...(line.customText ? { customText: line.customText } : {}),
         unitPrice: line.unitPrice,
         quantity: line.quantity,
         amount: lineNet(line),
@@ -379,6 +386,7 @@ export default function AdminBilling() {
     setSaved(null);
     setProductId('');
     setPrint('');
+    setCustomText('');
     setQuantity(1);
     window.scrollTo({ top: 0 });
   };
@@ -428,6 +436,19 @@ export default function AdminBilling() {
             ))}
           </select>
 
+          <label className={labelClass} style={labelStyle} htmlFor="bill-custom">Customisation (optional)</label>
+          <input
+            id="bill-custom"
+            className="input mb-3"
+            style={fieldStyle}
+            type="text"
+            maxLength={100}
+            placeholder="Name or text to put on the product"
+            value={customText}
+            onChange={(e) => setCustomText(e.target.value)}
+            disabled={!product}
+          />
+
           <span className={labelClass} style={labelStyle}>Quantity</span>
           <div className="flex items-center gap-3">
             <div className="flex items-center rounded-full" style={{ border: '1.5px solid #F0E0C6' }}>
@@ -470,6 +491,9 @@ export default function AdminBilling() {
                       <p className="text-xs" style={{ color: '#8a7e78' }}>
                         {line.colorName ? `${line.colorName} · ` : ''}MRP {rupees(line.unitPrice)} each
                       </p>
+                      {line.customText && (
+                        <p className="text-xs break-words" style={{ color: '#C4756E' }}>Customisation: "{line.customText}"</p>
+                      )}
                     </div>
                     <div className="text-right whitespace-nowrap">
                       <p
