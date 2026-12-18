@@ -7,6 +7,8 @@ export interface BillLine {
   key: string;
   productName: string;
   colorName: string;
+  /** The name or text the customer wants on the product, if any. */
+  customText?: string;
   unitPrice: number;
   quantity: number;
   /** What the customer pays for this line, after its own discount. */
@@ -318,7 +320,11 @@ export async function buildBillPdf(bill: Bill): Promise<File> {
 
   bill.lines.forEach((line, i) => {
     const name: string[] = doc.splitTextToSize(line.productName, qtyX - left - 14);
-    const rowHeight = name.length * 4.4 + (line.colorName ? 4.2 : 0) + 5;
+    // The print and the customisation each take a small line under the product name.
+    const details = [line.colorName, line.customText ? `Customisation: ${line.customText}` : '']
+      .filter(Boolean)
+      .flatMap((text): string[] => doc.splitTextToSize(text, qtyX - left - 14));
+    const rowHeight = name.length * 4.4 + details.length * 4.2 + 5;
     if (y + rowHeight > bottom) {
       doc.addPage();
       y = 14;
@@ -331,9 +337,9 @@ export async function buildBillPdf(bill: Bill): Promise<File> {
     const textY = y + 5.6;
     font('bold', 9.5);
     doc.text(name, left + 4, textY);
-    if (line.colorName) {
+    if (details.length > 0) {
       font('normal', 8, MUTED);
-      doc.text(line.colorName, left + 4, textY + name.length * 4.4);
+      doc.text(details, left + 4, textY + name.length * 4.4, { lineHeightFactor: 4.2 / (8 * 0.3528) });
     }
     font('normal', 9.5);
     doc.text(String(line.quantity), qtyX, textY, { align: 'right' });
