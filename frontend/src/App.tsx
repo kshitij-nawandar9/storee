@@ -12,6 +12,7 @@ import ProductDetail from '@/pages/ProductDetail';
 import Products from '@/pages/Products';
 import SignIn from '@/pages/SignIn';
 import AdminAnalytics from '@/pages/AdminAnalytics';
+import AdminBilling from '@/pages/AdminBilling';
 import AdminOrders from '@/pages/AdminOrders';
 import Privacy from '@/pages/Privacy';
 import Terms from '@/pages/Terms';
@@ -41,6 +42,7 @@ function App() {
             <Route path="/orders/:id" element={<OrderConfirmation />} />
             <Route path="/admin/orders" element={<AdminOrders />} />
             <Route path="/admin/analytics" element={<AdminAnalytics />} />
+            <Route path="/admin/billing" element={<AdminBilling />} />
             <Route path="/privacy" element={<Privacy />} />
             <Route path="/terms" element={<Terms />} />
             <Route path="*" element={<NotFound />} />

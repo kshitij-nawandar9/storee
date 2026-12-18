@@ -1,6 +1,6 @@
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { goToHomeSection, useHampersLocked } from '@/utils/diwali';
-import { ShoppingBag, Menu, X, User, LogOut, Package, ChevronDown, BarChart3 } from 'lucide-react';
+import { ShoppingBag, Menu, X, User, LogOut, Package, ChevronDown, BarChart3, ReceiptText } from 'lucide-react';
 import { useCart } from '@/hooks/useCart';
 import { useAuth } from '@/contexts/AuthContext';
 import { useState, useEffect, useRef } from 'react';
@@ -211,6 +211,9 @@ export default function Navbar() {
                         <Link to="/admin/analytics" onClick={() => setUserMenuOpen(false)} className="flex items-center gap-3 px-4 py-2.5 text-sm transition-colors" style={{ color: '#4a443e' }}>
                           <BarChart3 className="w-4 h-4" style={{ color: '#C4756E' }} /> Analytics
                         </Link>
+                        <Link to="/admin/billing" onClick={() => setUserMenuOpen(false)} className="flex items-center gap-3 px-4 py-2.5 text-sm transition-colors" style={{ color: '#4a443e' }}>
+                          <ReceiptText className="w-4 h-4" style={{ color: '#C4756E' }} /> Billing
+                        </Link>
                       </>
                     )}
                     <div style={{ borderTop: '1px solid #F8EDDA', marginTop: '4px', paddingTop: '4px' }}>
@@ -260,6 +263,7 @@ export default function Navbar() {
                   ? [
                       { to: '/admin/orders', label: 'Admin' },
                       { to: '/admin/analytics', label: 'Analytics' },
+                      { to: '/admin/billing', label: 'Billing' },
                     ]
                   : []),
               ].map(({ to, label }) => (

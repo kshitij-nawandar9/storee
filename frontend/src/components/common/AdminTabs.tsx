@@ -1,16 +1,17 @@
 import { Link, useLocation } from 'react-router-dom';
-import { Package, BarChart3 } from 'lucide-react';
+import { Package, BarChart3, ReceiptText } from 'lucide-react';
 
 const tabs = [
   { to: '/admin/orders', label: 'Orders', icon: Package },
   { to: '/admin/analytics', label: 'Analytics', icon: BarChart3 },
+  { to: '/admin/billing', label: 'Billing', icon: ReceiptText },
 ];
 
 export default function AdminTabs() {
   const location = useLocation();
 
   return (
-    <div className="mb-6 flex gap-2">
+    <div className="mb-6 flex flex-wrap gap-2">
       {tabs.map(({ to, label, icon: Icon }) => {
         const isActive = location.pathname === to;
         return (

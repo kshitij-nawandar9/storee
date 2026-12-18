@@ -1,0 +1,527 @@
+import { useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import toast from 'react-hot-toast';
+import { Download, FilePlus2, MessageCircle, Minus, Plus, Share2, Trash2 } from 'lucide-react';
+import { useAuth } from '@/contexts/AuthContext';
+import AdminTabs from '@/components/common/AdminTabs';
+import { PRODUCTS_DATA } from '@/data/products';
+import { RAKHI_HAMPERS } from '@/data/hampers';
+import type { Product } from '@/types';
+import {
+  DEFAULT_DISCOUNT_PERCENT,
+  billDiscount,
+  buildBillPdf,
+  discountPercent,
+  downloadFile,
+  lineAmount,
+  loadBills,
+  nextBillNo,
+  saveBill,
+  whatsappLink,
+  whatsappNumber,
+  type Bill,
+  type BillLine,
+  type PaymentMode,
+} from '@/utils/exhibitionBill';
+
+const ADMIN_EMAILS = ['thestoree.in@gmail.com', 'nawandar.kshitij@gmail.com'];
+
+const CATALOG: Product[] = [...PRODUCTS_DATA, ...RAKHI_HAMPERS].filter((p) => p.isActive);
+
+const activeVariants = (product?: Product) => (product?.variants || []).filter((v) => v.isActive);
+
+const rupees = (amount: number) => `₹${amount.toLocaleString('en-IN')}`;
+
+// 16px text stops iOS Safari zooming the page when a field is focused.
+const fieldStyle = { fontSize: '16px' };
+const cardStyle = { background: '#FFFDF9', border: '1px solid #F0E0C6' };
+const labelClass = 'block text-xs font-semibold mb-1.5';
+const labelStyle = { color: '#6b635b' };
+
+const isToday = (iso: string) => new Date(iso).toDateString() === new Date().toDateString();
+
+export default function AdminBilling() {
+  const { isAuthenticated, user, loading: authLoading } = useAuth();
+  const navigate = useNavigate();
+  const isAdmin = user && ADMIN_EMAILS.includes(user.email?.toLowerCase() || '');
+
+  const [productId, setProductId] = useState('');
+  const [variantId, setVariantId] = useState('');
+  const [quantity, setQuantity] = useState(1);
+
+  const [lines, setLines] = useState<BillLine[]>([]);
+  const [discountInput, setDiscountInput] = useState(String(DEFAULT_DISCOUNT_PERCENT));
+  // Empty means "use the discounted total"; otherwise the amount typed by hand.
+  const [finalInput, setFinalInput] = useState('');
+  const [customerName, setCustomerName] = useState('');
+  const [customerPhone, setCustomerPhone] = useState('');
+  const [paymentMode, setPaymentMode] = useState<PaymentMode>('UPI');
+  // Set once the bill is first saved, so later actions update the same bill.
+  const [saved, setSaved] = useState<{ billNo: string; createdAt: string } | null>(null);
+  const [bills, setBills] = useState<Bill[]>(loadBills);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (authLoading) return;
+    if (!isAuthenticated || !isAdmin) navigate('/signin');
+  }, [isAuthenticated, authLoading, isAdmin, navigate]);
+
+  const product = CATALOG.find((p) => p.id === productId);
+  const variants = activeVariants(product);
+
+  const subtotal = lines.reduce((sum, line) => sum + lineAmount(line), 0);
+  const discountPct = Math.min(100, Math.max(0, Number(discountInput) || 0));
+  const discountedTotal = Math.round(subtotal * (1 - discountPct / 100));
+  const total = finalInput.trim() === '' ? discountedTotal : Math.max(0, Math.round(Number(finalInput) || 0));
+  const totals = { subtotal, total };
+  const discount = billDiscount(totals);
+
+  const todaysBills = useMemo(() => bills.filter((b) => isToday(b.createdAt)), [bills]);
+  const todaysSales = todaysBills.reduce((sum, b) => sum + b.total, 0);
+
+  if (authLoading) return null;
+
+  if (!isAdmin) return (
+    <div className="min-h-screen flex items-center justify-center" style={{ background: '#FDF6EC' }}>
+      <p className="text-sm" style={{ color: '#8a7e78' }}>Access denied. Admin privileges required.</p>
+    </div>
+  );
+
+  const selectProduct = (id: string) => {
+    setProductId(id);
+    const next = CATALOG.find((p) => p.id === id);
+    const options = activeVariants(next);
+    setVariantId((options.find((v) => v.isDefault) || options[0])?.id || '');
+    setQuantity(1);
+  };
+
+  // Changing the items makes a hand-typed total stale, so it falls back to the discounted total.
+  const updateLines = (next: BillLine[]) => {
+    setLines(next);
+    setFinalInput('');
+  };
+
+  const addLine = () => {
+    if (!product) {
+      toast.error('Select a product first');
+      return;
+    }
+    const variant = variants.find((v) => v.id === variantId);
+    const key = `${product.id}:${variant?.id || ''}`;
+    const existing = lines.find((line) => line.key === key);
+    if (existing) {
+      updateLines(lines.map((line) => (line.key === key ? { ...line, quantity: line.quantity + quantity } : line)));
+    } else {
+      updateLines([
+        ...lines,
+        {
+          key,
+          productName: product.name,
+          colorName: variant?.colorName || '',
+          unitPrice: Math.round((variant?.price ?? product.basePrice) / 100),
+          quantity,
+        },
+      ]);
+    }
+    setQuantity(1);
+  };
+
+  const changeLineQuantity = (key: string, delta: number) =>
+    updateLines(
+      lines.map((line) => (line.key === key ? { ...line, quantity: Math.max(1, line.quantity + delta) } : line))
+    );
+
+  const removeLine = (key: string) => updateLines(lines.filter((line) => line.key !== key));
+
+  /** Validate the form, save the bill and return it. Returns null (after a toast) if it is not ready. */
+  const commitBill = (needsPhone: boolean): Bill | null => {
+    if (lines.length === 0) {
+      toast.error('Add at least one item');
+      return null;
+    }
+    if (total > subtotal) {
+      toast.error('Final amount is more than the subtotal');
+      return null;
+    }
+    if (needsPhone && !whatsappNumber(customerPhone)) {
+      toast.error('Enter a valid customer WhatsApp number');
+      return null;
+    }
+    const meta = saved || { billNo: nextBillNo(), createdAt: new Date().toISOString() };
+    const bill: Bill = {
+      ...meta,
+      customerName: customerName.trim(),
+      customerPhone: customerPhone.trim(),
+      lines,
+      subtotal,
+      total,
+      paymentMode,
+    };
+    setSaved(meta);
+    setBills(saveBill(bill));
+    return bill;
+  };
+
+  const sendOnWhatsApp = () => {
+    const bill = commitBill(true);
+    if (!bill) return;
+    // Opened straight from the tap, so mobile browsers do not block it as a popup.
+    window.open(whatsappLink(bill), '_blank', 'noopener');
+  };
+
+  const withPdf = async (bill: Bill, action: (file: File) => Promise<void> | void) => {
+    setBusy(true);
+    try {
+      await action(await buildBillPdf(bill));
+    } catch (err) {
+      // The share sheet rejects with AbortError when it is simply dismissed.
+      if (!(err instanceof DOMException && err.name === 'AbortError')) {
+        console.error('[Billing] PDF action failed:', err);
+        toast.error('Could not create the PDF. Try again.');
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const downloadPdf = (bill: Bill) => withPdf(bill, downloadFile);
+
+  const sharePdf = (bill: Bill) =>
+    withPdf(bill, async (file) => {
+      if (navigator.canShare?.({ files: [file] })) {
+        await navigator.share({ files: [file], title: `Storee bill ${bill.billNo}` });
+      } else {
+        downloadFile(file);
+        toast('Sharing is not supported here, so the PDF was downloaded instead.');
+      }
+    });
+
+  const startNewBill = () => {
+    setLines([]);
+    setFinalInput('');
+    setDiscountInput(String(DEFAULT_DISCOUNT_PERCENT));
+    setCustomerName('');
+    setCustomerPhone('');
+    setPaymentMode('UPI');
+    setSaved(null);
+    setProductId('');
+    setVariantId('');
+    setQuantity(1);
+    window.scrollTo({ top: 0 });
+  };
+
+  return (
+    <div className="min-h-screen" style={{ background: '#FDF6EC' }}>
+      <div className="max-w-xl mx-auto px-4 pt-8 pb-24">
+        <div className="mb-6">
+          <span className="section-label mb-1 block">Admin</span>
+          <h1 className="font-serif text-2xl font-medium" style={{ color: '#2a2220' }}>
+            Billing{saved ? ` · ${saved.billNo}` : ''}
+          </h1>
+        </div>
+
+        <AdminTabs />
+
+        {/* Add item */}
+        <section className="rounded-2xl p-4 mb-4" style={cardStyle}>
+          <label className={labelClass} style={labelStyle} htmlFor="bill-product">Product</label>
+          <select
+            id="bill-product"
+            className="input mb-3"
+            style={fieldStyle}
+            value={productId}
+            onChange={(e) => selectProduct(e.target.value)}
+          >
+            <option value="">Select product</option>
+            {CATALOG.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name} · {rupees(Math.round(p.basePrice / 100))}
+              </option>
+            ))}
+          </select>
+
+          <label className={labelClass} style={labelStyle} htmlFor="bill-colour">Colour</label>
+          <select
+            id="bill-colour"
+            className="input mb-3"
+            style={fieldStyle}
+            value={variantId}
+            onChange={(e) => setVariantId(e.target.value)}
+            disabled={variants.length === 0}
+          >
+            {variants.length === 0 && <option value="">{product ? 'No colour options' : 'Select product first'}</option>}
+            {variants.map((v) => (
+              <option key={v.id} value={v.id}>{v.colorName}</option>
+            ))}
+          </select>
+
+          <span className={labelClass} style={labelStyle}>Quantity</span>
+          <div className="flex items-center gap-3">
+            <div className="flex items-center rounded-full" style={{ border: '1.5px solid #F0E0C6' }}>
+              <button
+                type="button"
+                aria-label="Decrease quantity"
+                className="w-11 h-11 flex items-center justify-center"
+                onClick={() => setQuantity((q) => Math.max(1, q - 1))}
+              >
+                <Minus className="w-4 h-4" />
+              </button>
+              <span className="w-8 text-center font-semibold" aria-live="polite">{quantity}</span>
+              <button
+                type="button"
+                aria-label="Increase quantity"
+                className="w-11 h-11 flex items-center justify-center"
+                onClick={() => setQuantity((q) => q + 1)}
+              >
+                <Plus className="w-4 h-4" />
+              </button>
+            </div>
+            <button type="button" className="btn-primary flex-1" onClick={addLine}>
+              <Plus className="w-4 h-4" /> Add to bill
+            </button>
+          </div>
+        </section>
+
+        {/* Items */}
+        <section className="rounded-2xl p-4 mb-4" style={cardStyle}>
+          <h2 className="font-serif text-lg font-medium mb-2" style={{ color: '#2a2220' }}>Items</h2>
+          {lines.length === 0 ? (
+            <p className="text-sm py-3" style={{ color: '#8a7e78' }}>No items yet. Add a product above.</p>
+          ) : (
+            <ul>
+              {lines.map((line) => (
+                <li key={line.key} className="py-3" style={{ borderTop: '1px solid #F8EDDA' }}>
+                  <div className="flex justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold" style={{ color: '#2a2220' }}>{line.productName}</p>
+                      <p className="text-xs" style={{ color: '#8a7e78' }}>
+                        {line.colorName ? `${line.colorName} · ` : ''}{rupees(line.unitPrice)} each
+                      </p>
+                    </div>
+                    <p className="text-sm font-semibold whitespace-nowrap" style={{ color: '#2a2220' }}>
+                      {rupees(lineAmount(line))}
+                    </p>
+                  </div>
+                  <div className="flex items-center justify-between mt-2">
+                    <div className="flex items-center rounded-full" style={{ border: '1.5px solid #F0E0C6' }}>
+                      <button
+                        type="button"
+                        aria-label={`Decrease ${line.productName} quantity`}
+                        className="w-10 h-10 flex items-center justify-center"
+                        onClick={() => changeLineQuantity(line.key, -1)}
+                      >
+                        <Minus className="w-4 h-4" />
+                      </button>
+                      <span className="w-8 text-center text-sm font-semibold">{line.quantity}</span>
+                      <button
+                        type="button"
+                        aria-label={`Increase ${line.productName} quantity`}
+                        className="w-10 h-10 flex items-center justify-center"
+                        onClick={() => changeLineQuantity(line.key, 1)}
+                      >
+                        <Plus className="w-4 h-4" />
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      aria-label={`Remove ${line.productName}`}
+                      className="w-10 h-10 flex items-center justify-center"
+                      style={{ color: '#C4756E' }}
+                      onClick={() => removeLine(line.key)}
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+
+        {/* Totals */}
+        <section className="rounded-2xl p-4 mb-4" style={cardStyle}>
+          <div className="flex justify-between text-sm mb-3" style={{ color: '#4a443e' }}>
+            <span>Subtotal</span>
+            <span className="font-semibold">{rupees(subtotal)}</span>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className={labelClass} style={labelStyle} htmlFor="bill-discount">Discount %</label>
+              <input
+                id="bill-discount"
+                className="input"
+                style={fieldStyle}
+                type="number"
+                inputMode="decimal"
+                min={0}
+                max={100}
+                value={discountInput}
+                onChange={(e) => {
+                  setDiscountInput(e.target.value);
+                  setFinalInput('');
+                }}
+              />
+            </div>
+            <div>
+              <label className={labelClass} style={labelStyle} htmlFor="bill-final">Final amount (₹)</label>
+              <input
+                id="bill-final"
+                className="input font-semibold"
+                style={fieldStyle}
+                type="number"
+                inputMode="numeric"
+                min={0}
+                placeholder={String(discountedTotal)}
+                value={finalInput}
+                onChange={(e) => setFinalInput(e.target.value)}
+              />
+            </div>
+          </div>
+
+          <div className="flex justify-between text-sm mt-3" style={{ color: total > subtotal ? '#b3261e' : '#4a443e' }}>
+            <span>
+              {total > subtotal ? 'Final amount is above the subtotal' : `Discount given (${discountPercent(totals)}%)`}
+            </span>
+            {total <= subtotal && <span className="font-semibold">-{rupees(discount)}</span>}
+          </div>
+          <div
+            className="flex justify-between items-baseline mt-3 pt-3"
+            style={{ borderTop: '1px solid #F8EDDA', color: '#2a2220' }}
+          >
+            <span className="font-semibold">Total</span>
+            <span className="font-serif text-2xl font-medium">{rupees(total)}</span>
+          </div>
+        </section>
+
+        {/* Customer */}
+        <section className="rounded-2xl p-4 mb-4" style={cardStyle}>
+          <label className={labelClass} style={labelStyle} htmlFor="bill-name">Customer name</label>
+          <input
+            id="bill-name"
+            className="input mb-3"
+            style={fieldStyle}
+            autoComplete="off"
+            value={customerName}
+            onChange={(e) => setCustomerName(e.target.value)}
+          />
+          <label className={labelClass} style={labelStyle} htmlFor="bill-phone">WhatsApp number</label>
+          <input
+            id="bill-phone"
+            className="input mb-3"
+            style={fieldStyle}
+            type="tel"
+            inputMode="tel"
+            autoComplete="off"
+            placeholder="10-digit mobile number"
+            value={customerPhone}
+            onChange={(e) => setCustomerPhone(e.target.value)}
+          />
+          <span className={labelClass} style={labelStyle}>Paid by</span>
+          <div className="flex gap-2">
+            {(['UPI', 'Cash'] as const).map((mode) => (
+              <button
+                key={mode}
+                type="button"
+                aria-pressed={paymentMode === mode}
+                className="flex-1 h-11 rounded-full text-sm font-semibold"
+                style={{
+                  background: paymentMode === mode ? '#3d2b2b' : 'transparent',
+                  color: paymentMode === mode ? '#FDF6EC' : '#6b635b',
+                  border: `1.5px solid ${paymentMode === mode ? '#3d2b2b' : '#F0E0C6'}`,
+                }}
+                onClick={() => setPaymentMode(mode)}
+              >
+                {mode}
+              </button>
+            ))}
+          </div>
+        </section>
+
+        {/* Actions */}
+        <section className="flex flex-col gap-2 mb-8">
+          <button
+            type="button"
+            className="btn-primary w-full"
+            style={{ background: '#1f8f4e', padding: '0.95rem 1.75rem' }}
+            onClick={sendOnWhatsApp}
+          >
+            <MessageCircle className="w-4 h-4" /> Send bill on WhatsApp
+          </button>
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              className="btn-outline"
+              disabled={busy}
+              onClick={() => {
+                const bill = commitBill(false);
+                if (bill) void sharePdf(bill);
+              }}
+            >
+              <Share2 className="w-4 h-4" /> Share PDF
+            </button>
+            <button
+              type="button"
+              className="btn-outline"
+              disabled={busy}
+              onClick={() => {
+                const bill = commitBill(false);
+                if (bill) void downloadPdf(bill);
+              }}
+            >
+              <Download className="w-4 h-4" /> Download PDF
+            </button>
+          </div>
+          <button type="button" className="btn-ghost w-full" onClick={startNewBill}>
+            <FilePlus2 className="w-4 h-4" /> New bill
+          </button>
+        </section>
+
+        {/* Today's bills */}
+        <section className="rounded-2xl p-4" style={cardStyle}>
+          <div className="flex justify-between items-baseline mb-2">
+            <h2 className="font-serif text-lg font-medium" style={{ color: '#2a2220' }}>
+              Today · {todaysBills.length} {todaysBills.length === 1 ? 'bill' : 'bills'}
+            </h2>
+            <span className="text-sm font-semibold" style={{ color: '#2a2220' }}>{rupees(todaysSales)}</span>
+          </div>
+          {todaysBills.length === 0 ? (
+            <p className="text-sm py-2" style={{ color: '#8a7e78' }}>Bills you send or download today appear here.</p>
+          ) : (
+            <ul>
+              {todaysBills.map((bill) => (
+                <li
+                  key={bill.billNo}
+                  className="flex items-center justify-between gap-3 py-2.5"
+                  style={{ borderTop: '1px solid #F8EDDA' }}
+                >
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold truncate" style={{ color: '#2a2220' }}>
+                      {bill.billNo} · {bill.customerName || 'Walk-in'}
+                    </p>
+                    <p className="text-xs" style={{ color: '#8a7e78' }}>
+                      {rupees(bill.total)} · {bill.paymentMode}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    aria-label={`Download bill ${bill.billNo}`}
+                    className="w-10 h-10 flex items-center justify-center flex-shrink-0"
+                    style={{ color: '#C4756E' }}
+                    disabled={busy}
+                    onClick={() => void downloadPdf(bill)}
+                  >
+                    <Download className="w-4 h-4" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          <p className="text-xs mt-3" style={{ color: '#8a7e78' }}>
+            Bills are stored on this phone's browser only. Keep using the same phone and browser through the day.
+          </p>
+        </section>
+      </div>
+    </div>
+  );
+}
