@@ -141,6 +141,7 @@ export default function Navbar() {
             {campaignLink}
             {isAuthenticated && navLink('/orders', 'Orders')}
             {isAuthenticated && isAdmin && navLink('/admin/orders', 'Admin')}
+            {isAuthenticated && isAdmin && navLink('/admin/billing', 'Billing')}
           </div>
 
           {/* Right actions */}

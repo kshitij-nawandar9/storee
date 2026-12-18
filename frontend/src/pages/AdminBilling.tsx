@@ -3,7 +3,6 @@ import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { Download, FilePlus2, MessageCircle, Minus, Plus, Share2, Trash2 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
-import AdminTabs from '@/components/common/AdminTabs';
 import { PRODUCTS_DATA } from '@/data/products';
 import { RAKHI_HAMPERS } from '@/data/hampers';
 import type { Product } from '@/types';
@@ -219,8 +218,6 @@ export default function AdminBilling() {
             Billing{saved ? ` · ${saved.billNo}` : ''}
           </h1>
         </div>
-
-        <AdminTabs />
 
         {/* Add item */}
         <section className="rounded-2xl p-4 mb-4" style={cardStyle}>
