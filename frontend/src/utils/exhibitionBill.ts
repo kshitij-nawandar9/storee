@@ -1,3 +1,4 @@
+import { LOGO_PATH } from '@/utils/logo';
 import { safeStorage } from '@/utils/safeStorage';
 
 // All amounts here are in whole rupees: stall prices never carry paise.
@@ -104,105 +105,175 @@ export const whatsappLink = (bill: Bill) =>
 
 export const billFileName = (bill: Bill) => `Storee-Bill-${bill.billNo}.pdf`;
 
+type Rgb = [number, number, number];
+
+// Brand colours taken from the logo.
+const NAVY: Rgb = [47, 80, 105];
+const GOLD: Rgb = [217, 164, 65];
+const INK: Rgb = [42, 34, 32];
+const MUTED: Rgb = [122, 114, 108];
+const HAIRLINE: Rgb = [232, 224, 214];
+const ZEBRA: Rgb = [250, 246, 241];
+const LOGO_BACKDROP: Rgb = [255, 248, 246];
+
+/**
+ * Load the logo for the PDF, plus its own background colour (read from a corner pixel)
+ * so the header band behind it matches exactly. Null if it cannot be loaded.
+ */
+async function loadLogo(): Promise<{ dataUrl: string; backdrop: Rgb } | null> {
+  try {
+    const image = new Image();
+    image.src = LOGO_PATH;
+    await image.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = image.naturalWidth;
+    canvas.height = image.naturalHeight;
+    const context = canvas.getContext('2d');
+    if (!context) return null;
+    context.drawImage(image, 0, 0);
+    const [r, g, b] = context.getImageData(2, 2, 1, 1).data;
+    return { dataUrl: canvas.toDataURL('image/jpeg', 0.92), backdrop: [r, g, b] };
+  } catch {
+    return null;
+  }
+}
+
 /** Build the bill as an A5 PDF. jsPDF is loaded on demand so it stays out of the shop bundle. */
 export async function buildBillPdf(bill: Bill): Promise<File> {
-  const { jsPDF } = await import('jspdf');
+  const [{ jsPDF }, logo] = await Promise.all([import('jspdf'), loadLogo()]);
   const doc = new jsPDF({ unit: 'mm', format: 'a5' });
 
+  const pageWidth = 148;
+  const pageHeight = 210;
   const left = 12;
-  const right = 136;
-  const qtyX = 92;
-  const rateX = 112;
-  const bottom = 195;
+  const right = pageWidth - 12;
+  const qtyX = 94;
+  const rateX = 114;
+  const bottom = pageHeight - 26;
   // The built-in PDF fonts have no rupee glyph, so amounts are written with "Rs."
   const money = (amount: number) => `Rs. ${formatRupees(amount)}`;
-  let y = 18;
 
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(20);
-  doc.text(STORE_NAME, left, y);
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(9);
-  doc.setTextColor(110);
-  doc.text(`${STORE_PHONE}  |  Instagram ${STORE_INSTAGRAM}`, left, y + 6);
+  const font = (style: 'normal' | 'bold', size: number, color: Rgb = INK) => {
+    doc.setFont('helvetica', style);
+    doc.setFontSize(size);
+    doc.setTextColor(...color);
+  };
+  const caption = (text: string, x: number, y: number, align: 'left' | 'right' = 'left') => {
+    font('bold', 7, MUTED);
+    doc.text(text.toUpperCase(), x, y, { align });
+  };
 
-  doc.setTextColor(0);
-  doc.setFontSize(10);
-  doc.setFont('helvetica', 'bold');
-  doc.text(`Bill ${bill.billNo}`, right, y, { align: 'right' });
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(9);
-  doc.text(formatDate(bill.createdAt), right, y + 6, { align: 'right' });
+  // Header band, in the logo's own background colour so the logo sits flush on it.
+  const headerHeight = 40;
+  doc.setFillColor(...(logo?.backdrop ?? LOGO_BACKDROP));
+  doc.rect(0, 0, pageWidth, headerHeight, 'F');
+  doc.setFillColor(...GOLD);
+  doc.rect(0, headerHeight, pageWidth, 0.8, 'F');
 
-  y += 14;
-  doc.setDrawColor(200);
-  doc.line(left, y, right, y);
-  y += 7;
+  if (logo) {
+    doc.addImage(logo.dataUrl, 'JPEG', left - 3, 3, 34, 34);
+  } else {
+    font('bold', 22, NAVY);
+    doc.text(STORE_NAME, left, 24);
+  }
 
-  doc.setFontSize(10);
-  doc.text(`Customer: ${bill.customerName || '-'}`, left, y);
-  if (bill.customerPhone) doc.text(`Phone: ${bill.customerPhone}`, right, y, { align: 'right' });
-  y += 9;
+  font('bold', 17, NAVY);
+  doc.text('INVOICE', right, 16, { align: 'right' });
+  font('bold', 10);
+  doc.text(bill.billNo, right, 23.5, { align: 'right' });
+  font('normal', 8.5, MUTED);
+  doc.text(formatDate(bill.createdAt), right, 29, { align: 'right' });
+
+  let y = headerHeight + 11;
+
+  caption('Billed to', left, y);
+  caption('Payment', right, y, 'right');
+  y += 5.5;
+  font('bold', 11);
+  doc.text(bill.customerName || 'Walk-in customer', left, y);
+  doc.text(bill.paymentMode, right, y, { align: 'right' });
+  if (bill.customerPhone) {
+    font('normal', 9, MUTED);
+    doc.text(bill.customerPhone, left, y + 5);
+  }
+  y += 13;
 
   const tableHeader = () => {
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(9);
-    doc.text('Item', left, y);
-    doc.text('Qty', qtyX, y, { align: 'right' });
-    doc.text('Rate', rateX, y, { align: 'right' });
-    doc.text('Amount', right, y, { align: 'right' });
-    y += 2.5;
-    doc.line(left, y, right, y);
-    y += 6;
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(10);
+    doc.setFillColor(...NAVY);
+    doc.roundedRect(left, y, right - left, 8, 1.5, 1.5, 'F');
+    font('bold', 8, [255, 255, 255]);
+    doc.text('ITEM', left + 4, y + 5.3);
+    doc.text('QTY', qtyX, y + 5.3, { align: 'right' });
+    doc.text('RATE', rateX, y + 5.3, { align: 'right' });
+    doc.text('AMOUNT', right - 4, y + 5.3, { align: 'right' });
+    y += 8;
   };
   tableHeader();
 
   bill.lines.forEach((line, i) => {
-    const label = `${i + 1}. ${line.productName}${line.colorName ? ` - ${line.colorName}` : ''}`;
-    const wrapped: string[] = doc.splitTextToSize(label, qtyX - left - 12);
-    const rowHeight = wrapped.length * 4.6 + 2.4;
+    const name: string[] = doc.splitTextToSize(line.productName, qtyX - left - 16);
+    const rowHeight = name.length * 4.4 + (line.colorName ? 4.2 : 0) + 5;
     if (y + rowHeight > bottom) {
       doc.addPage();
-      y = 18;
+      y = 14;
       tableHeader();
     }
-    doc.text(wrapped, left, y);
-    doc.text(String(line.quantity), qtyX, y, { align: 'right' });
-    doc.text(formatRupees(line.unitPrice), rateX, y, { align: 'right' });
-    doc.text(formatRupees(lineAmount(line)), right, y, { align: 'right' });
+    if (i % 2 === 1) {
+      doc.setFillColor(...ZEBRA);
+      doc.rect(left, y, right - left, rowHeight, 'F');
+    }
+    const textY = y + 5.6;
+    font('bold', 9.5);
+    doc.text(name, left + 4, textY);
+    if (line.colorName) {
+      font('normal', 8, MUTED);
+      doc.text(line.colorName, left + 4, textY + name.length * 4.4);
+    }
+    font('normal', 9.5);
+    doc.text(String(line.quantity), qtyX, textY, { align: 'right' });
+    doc.text(formatRupees(line.unitPrice), rateX, textY, { align: 'right' });
+    font('bold', 9.5);
+    doc.text(formatRupees(lineAmount(line)), right - 4, textY, { align: 'right' });
     y += rowHeight;
   });
 
-  if (y + 40 > bottom) {
-    doc.addPage();
-    y = 18;
-  }
+  doc.setDrawColor(...HAIRLINE);
+  doc.setLineWidth(0.3);
   doc.line(left, y, right, y);
-  y += 7;
 
-  const totalRow = (label: string, value: string) => {
-    doc.text(label, rateX, y, { align: 'right' });
-    doc.text(value, right, y, { align: 'right' });
+  if (y + 34 > bottom) {
+    doc.addPage();
+    y = 14;
+  }
+  y += 8;
+
+  const totalsLeft = 78;
+  const totalRow = (label: string, value: string, color: Rgb = INK) => {
+    font('normal', 9.5, MUTED);
+    doc.text(label, totalsLeft, y);
+    font('normal', 9.5, color);
+    doc.text(value, right - 4, y, { align: 'right' });
     y += 6;
   };
   const discount = billDiscount(bill);
   totalRow('Subtotal', money(bill.subtotal));
-  if (discount > 0) totalRow(`Discount (${discountPercent(bill)}%)`, `- ${money(discount)}`);
-  y += 1;
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(12);
-  totalRow('Total', money(bill.total));
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(9);
-  doc.setTextColor(110);
-  doc.text(`Paid by ${bill.paymentMode}`, right, y, { align: 'right' });
+  if (discount > 0) totalRow(`Discount (${discountPercent(bill)}%)`, `- ${money(discount)}`, [31, 143, 78]);
 
-  y += 14;
-  doc.setFontSize(10);
-  doc.setTextColor(0);
-  doc.text('Thank you for shopping with us!', (left + right) / 2, y, { align: 'center' });
+  doc.setFillColor(...NAVY);
+  doc.roundedRect(totalsLeft - 4, y - 2, right - totalsLeft + 4, 11, 2, 2, 'F');
+  font('bold', 10, [255, 255, 255]);
+  doc.text('TOTAL', totalsLeft, y + 5.2);
+  font('bold', 13, [255, 255, 255]);
+  doc.text(money(bill.total), right - 4, y + 5.6, { align: 'right' });
+
+  // Footer, pinned to the bottom of the last page.
+  const footerY = pageHeight - 18;
+  doc.setFillColor(...GOLD);
+  doc.rect(left, footerY - 6, right - left, 0.4, 'F');
+  font('bold', 10, NAVY);
+  doc.text('Thank you for shopping with us!', pageWidth / 2, footerY, { align: 'center' });
+  font('normal', 8, MUTED);
+  doc.text(`${STORE_PHONE}   |   Instagram ${STORE_INSTAGRAM}`, pageWidth / 2, footerY + 5.5, { align: 'center' });
 
   return new File([doc.output('blob')], billFileName(bill), { type: 'application/pdf' });
 }
