@@ -81,9 +81,18 @@ export function saveBill(bill: Bill): Bill[] {
   return bills;
 }
 
+/**
+ * Next invoice number, e.g. STR-181226-101: the date (DDMMYY) then a running number.
+ * The running number starts at 101 each day and continues from the day's highest saved bill.
+ */
 export function nextBillNo(): string {
-  const highest = loadBills().reduce((max, b) => Math.max(max, Number(b.billNo.replace(/\D/g, '')) || 0), 0);
-  return `EX-${String(highest + 1).padStart(3, '0')}`;
+  const now = new Date();
+  const two = (n: number) => String(n).padStart(2, '0');
+  const prefix = `STR-${two(now.getDate())}${two(now.getMonth() + 1)}${two(now.getFullYear() % 100)}-`;
+  const highest = loadBills()
+    .filter((b) => b.billNo.startsWith(prefix))
+    .reduce((max, b) => Math.max(max, Number(b.billNo.slice(prefix.length)) || 0), 100);
+  return `${prefix}${highest + 1}`;
 }
 
 /** Digits for a wa.me link, assuming India when only 10 digits are given. Empty string if the number is unusable. */
