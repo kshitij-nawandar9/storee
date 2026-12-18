@@ -10,8 +10,8 @@ import type { Product } from '@/types';
 import {
   DEFAULT_DISCOUNT_PERCENT,
   billDiscount,
-  billMessage,
   buildBillPdf,
+  customerMessage,
   discountPercent,
   downloadFile,
   lineMrp,
@@ -311,7 +311,7 @@ export default function AdminBilling() {
     return bill;
   };
 
-  /** Open the customer's WhatsApp chat with the bill as a text message. A link like this cannot carry a file. */
+  /** Open the customer's WhatsApp chat with the thank-you message. A link like this cannot carry a file. */
   const messageCustomer = () => {
     const bill = commitBill(true);
     if (!bill) return;
@@ -347,7 +347,7 @@ export default function AdminBilling() {
     try {
       const file =
         readyPdf.current?.signature === signature ? readyPdf.current.file : await buildBillPdf(bill);
-      const withCaption = { files: [file], text: billMessage(bill) };
+      const withCaption = { files: [file], text: customerMessage(bill, true) };
       const payload = navigator.canShare?.(withCaption) ? withCaption : { files: [file] };
       if (!navigator.canShare?.(payload)) {
         downloadFile(file);
@@ -675,7 +675,7 @@ export default function AdminBilling() {
           </button>
           <div className="grid grid-cols-2 gap-2">
             <button type="button" className="btn-outline" onClick={messageCustomer}>
-              <MessageCircle className="w-4 h-4" /> Text the bill
+              <MessageCircle className="w-4 h-4" /> Say thanks
             </button>
             <button
               type="button"
@@ -691,7 +691,7 @@ export default function AdminBilling() {
           </div>
           <p className="text-xs px-1" style={{ color: '#8a7e78' }}>
             Send PDF opens your phone's share sheet: choose WhatsApp, then the customer. If the customer is not in
-            your chats yet, tap Text the bill first; it opens a chat with their number, and they will then be at the
+            your chats yet, tap Say thanks first; it opens a chat with their number, and they will then be at the
             top of the list.
           </p>
           <button type="button" className="btn-ghost w-full" onClick={startNewBill}>

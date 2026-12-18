@@ -58,8 +58,6 @@ export const billDiscount = (bill: Pick<Bill, 'subtotal' | 'total'>) => bill.sub
 /** Overall discount as a share of the subtotal. */
 export const discountPercent = (bill: Pick<Bill, 'subtotal' | 'total'>) => percentOff(bill.subtotal, bill.total);
 
-const signedRupees = (amount: number) => `${amount < 0 ? '-' : '+'}₹${formatRupees(Math.abs(amount))}`;
-
 const formatRupees = (amount: number) => amount.toLocaleString('en-IN');
 
 const formatDate = (iso: string) =>
@@ -183,45 +181,31 @@ export function whatsappNumber(phone: string): string {
   return '';
 }
 
+const STORE_WEBSITE = 'https://thestoree.in';
+const INSTAGRAM_URL = `https://instagram.com/${STORE_INSTAGRAM.replace('@', '')}`;
+
 /**
- * The bill as a WhatsApp message. *bold*, _italic_ and ~strikethrough~ are WhatsApp's own markup.
- * Each item is a short block of its own, so it reads well in a narrow chat bubble; lines never
- * start with "1." because WhatsApp turns those into an indented list.
+ * The WhatsApp message that goes to the customer: a thank-you and an invitation to follow and
+ * tag the store. It deliberately carries no bill details; those are in the PDF.
+ * *bold* is WhatsApp's own markup. `billAttached` adds a line pointing at the PDF it captions.
  */
-export function billMessage(bill: Bill): string {
-  const discount = billDiscount(bill);
-  const rounding = roundOff(bill);
-  const items = bill.lines.flatMap((line) => {
-    const mrp = lineMrp(line);
-    const price =
-      line.amount < mrp
-        ? `~₹${formatRupees(mrp)}~ *₹${formatRupees(line.amount)}*  _${percentOff(mrp, line.amount)}% off_`
-        : `*₹${formatRupees(line.amount)}*`;
-    return [
-      `*${line.productName}*${line.colorName ? ` · ${line.colorName}` : ''}`,
-      `Qty ${line.quantity} · ${price}`,
-      '',
-    ];
-  });
+export function customerMessage(bill: Pick<Bill, 'customerName'>, billAttached: boolean): string {
   return [
-    `Hi ${bill.customerName || 'there'}, thank you for shopping with *${STORE_NAME}*!`,
+    `Hi ${bill.customerName || 'there'}! 👋`,
+    `Thank you for shopping with *${STORE_NAME}* 💛${billAttached ? ' Your bill is attached.' : ''}`,
     '',
-    `*Invoice ${bill.billNo}*`,
-    formatDate(bill.createdAt),
+    `📸 Loved your pick? Share a photo and tag us *${STORE_INSTAGRAM}* on Instagram. We feature our favourites!`,
     '',
-    ...items,
-    '--------------------',
-    `MRP total: ₹${formatRupees(bill.subtotal)}`,
-    ...(rounding !== 0 ? [`Round off: ${signedRupees(rounding)}`] : []),
-    ...(discount > 0 ? [`You saved: ₹${formatRupees(discount)} (${discountPercent(bill)}%)`] : []),
-    `*Total paid: ₹${formatRupees(bill.total)}* · ${bill.paymentMode}`,
+    `✨ Follow us for new prints and offers:`,
+    INSTAGRAM_URL,
     '',
-    `Follow us on Instagram: https://instagram.com/${STORE_INSTAGRAM.replace('@', '')}`,
+    `🛍️ Shop the full collection anytime:`,
+    STORE_WEBSITE,
   ].join('\n');
 }
 
 export const whatsappLink = (bill: Bill) =>
-  `https://wa.me/${whatsappNumber(bill.customerPhone)}?text=${encodeURIComponent(billMessage(bill))}`;
+  `https://wa.me/${whatsappNumber(bill.customerPhone)}?text=${encodeURIComponent(customerMessage(bill, false))}`;
 
 export const billFileName = (bill: Bill) => `Storee-Bill-${bill.billNo}.pdf`;
 
