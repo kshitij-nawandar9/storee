@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
-import { Download, FilePlus2, MessageCircle, Minus, Plus, Share2, Trash2 } from 'lucide-react';
+import { Download, FilePlus2, MessageCircle, Minus, Plus, Send, Trash2 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { PRODUCTS_DATA } from '@/data/products';
 import { RAKHI_HAMPERS } from '@/data/hampers';
@@ -9,6 +9,7 @@ import type { Product } from '@/types';
 import {
   DEFAULT_DISCOUNT_PERCENT,
   billDiscount,
+  billMessage,
   buildBillPdf,
   discountPercent,
   downloadFile,
@@ -82,6 +83,14 @@ export default function AdminBilling() {
     if (authLoading) return;
     if (!isAuthenticated || !isAdmin) navigate('/signin');
   }, [isAuthenticated, authLoading, isAdmin, navigate]);
+
+  // A PDF that was built but could not be shared in the same tap, kept for the next tap.
+  const readyPdf = useRef<{ signature: string; file: File } | null>(null);
+
+  // Warm up the PDF library so the first bill is built quickly enough to share within the tap.
+  useEffect(() => {
+    void import('jspdf');
+  }, []);
 
   const product = CATALOG.find((p) => p.id === productId);
   const variants = activeVariants(product);
@@ -216,39 +225,66 @@ export default function AdminBilling() {
     return bill;
   };
 
-  const sendOnWhatsApp = () => {
+  /** Open the customer's WhatsApp chat with the bill as a text message. A link like this cannot carry a file. */
+  const messageCustomer = () => {
     const bill = commitBill(true);
     if (!bill) return;
     // Opened straight from the tap, so mobile browsers do not block it as a popup.
     window.open(whatsappLink(bill), '_blank', 'noopener');
   };
 
-  const withPdf = async (bill: Bill, action: (file: File) => Promise<void> | void) => {
+  const reportPdfError = (err: unknown) => {
+    // The share sheet rejects with AbortError when it is simply dismissed.
+    if (err instanceof DOMException && err.name === 'AbortError') return;
+    console.error('[Billing] PDF action failed:', err);
+    toast.error('Could not create the PDF. Try again.');
+  };
+
+  const downloadPdf = async (bill: Bill) => {
     setBusy(true);
     try {
-      await action(await buildBillPdf(bill));
+      downloadFile(await buildBillPdf(bill));
     } catch (err) {
-      // The share sheet rejects with AbortError when it is simply dismissed.
-      if (!(err instanceof DOMException && err.name === 'AbortError')) {
-        console.error('[Billing] PDF action failed:', err);
-        toast.error('Could not create the PDF. Try again.');
-      }
+      reportPdfError(err);
     } finally {
       setBusy(false);
     }
   };
 
-  const downloadPdf = (bill: Bill) => withPdf(bill, downloadFile);
-
-  const sharePdf = (bill: Bill) =>
-    withPdf(bill, async (file) => {
-      if (navigator.canShare?.({ files: [file] })) {
-        await navigator.share({ files: [file], title: `Storee bill ${bill.billNo}` });
-      } else {
+  /** Hand the PDF to the phone's share sheet, where WhatsApp sends it as a document. */
+  const sendPdf = async () => {
+    const bill = commitBill(false);
+    if (!bill) return;
+    const signature = JSON.stringify(bill);
+    setBusy(true);
+    try {
+      const file =
+        readyPdf.current?.signature === signature ? readyPdf.current.file : await buildBillPdf(bill);
+      const withCaption = { files: [file], text: billMessage(bill) };
+      const payload = navigator.canShare?.(withCaption) ? withCaption : { files: [file] };
+      if (!navigator.canShare?.(payload)) {
         downloadFile(file);
-        toast('Sharing is not supported here, so the PDF was downloaded instead.');
+        toast('Sharing is not supported on this browser, so the PDF was downloaded instead.');
+        return;
       }
-    });
+      try {
+        await navigator.share(payload);
+        readyPdf.current = null;
+      } catch (err) {
+        // Some browsers refuse to share once the tap has "expired" while the PDF was being built.
+        if (err instanceof DOMException && err.name === 'NotAllowedError') {
+          readyPdf.current = { signature, file };
+          toast('PDF is ready. Tap Send again.');
+        } else {
+          throw err;
+        }
+      }
+    } catch (err) {
+      reportPdfError(err);
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const startNewBill = () => {
     setLines([]);
@@ -548,21 +584,14 @@ export default function AdminBilling() {
             type="button"
             className="btn-primary w-full"
             style={{ background: '#1f8f4e', padding: '0.95rem 1.75rem' }}
-            onClick={sendOnWhatsApp}
+            disabled={busy}
+            onClick={() => void sendPdf()}
           >
-            <MessageCircle className="w-4 h-4" /> Send bill on WhatsApp
+            <Send className="w-4 h-4" /> Send PDF on WhatsApp
           </button>
           <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              className="btn-outline"
-              disabled={busy}
-              onClick={() => {
-                const bill = commitBill(false);
-                if (bill) void sharePdf(bill);
-              }}
-            >
-              <Share2 className="w-4 h-4" /> Share PDF
+            <button type="button" className="btn-outline" onClick={messageCustomer}>
+              <MessageCircle className="w-4 h-4" /> Text the bill
             </button>
             <button
               type="button"
@@ -576,6 +605,11 @@ export default function AdminBilling() {
               <Download className="w-4 h-4" /> Download PDF
             </button>
           </div>
+          <p className="text-xs px-1" style={{ color: '#8a7e78' }}>
+            Send PDF opens your phone's share sheet: choose WhatsApp, then the customer. If the customer is not in
+            your chats yet, tap Text the bill first; it opens a chat with their number, and they will then be at the
+            top of the list.
+          </p>
           <button type="button" className="btn-ghost w-full" onClick={startNewBill}>
             <FilePlus2 className="w-4 h-4" /> New bill
           </button>
