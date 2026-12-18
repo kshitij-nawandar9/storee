@@ -4,7 +4,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import AdminTabs from '@/components/common/AdminTabs';
 import { BarChart3, ExternalLink } from 'lucide-react';
 
-const ADMIN_EMAILS = ['thestoree.in@gmail.com', 'nawandar.kshitij@gmail.com'];
+const ADMIN_EMAILS = ['thestoree.in@gmail.com', 'nawandar.kshitij@gmail.com', 'rajal.rathi293@gmail.com'];
 
 const DASHBOARD_URL = import.meta.env.VITE_POSTHOG_DASHBOARD_URL;
 

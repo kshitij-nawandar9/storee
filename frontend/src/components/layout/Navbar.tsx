@@ -7,7 +7,7 @@ import { useState, useEffect, useRef } from 'react';
 import { LOGO_PATH, FALLBACK_LOGO_PATH } from '@/utils/logo';
 import { imageAtWidth } from '@/utils/images';
 
-const ADMIN_EMAILS = ['thestoree.in@gmail.com', 'nawandar.kshitij@gmail.com'];
+const ADMIN_EMAILS = ['thestoree.in@gmail.com', 'nawandar.kshitij@gmail.com', 'rajal.rathi293@gmail.com'];
 
 export default function Navbar() {
   const { getItemCount } = useCart();

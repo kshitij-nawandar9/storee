@@ -29,7 +29,7 @@ import {
   type PaymentMode,
 } from '@/utils/exhibitionBill';
 
-const ADMIN_EMAILS = ['thestoree.in@gmail.com', 'nawandar.kshitij@gmail.com'];
+const ADMIN_EMAILS = ['thestoree.in@gmail.com', 'nawandar.kshitij@gmail.com', 'rajal.rathi293@gmail.com'];
 
 const CATALOG: Product[] = [...PRODUCTS_DATA, ...RAKHI_HAMPERS].filter((p) => p.isActive);
 
