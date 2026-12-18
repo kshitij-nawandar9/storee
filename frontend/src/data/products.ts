@@ -16,7 +16,7 @@ const printColors = {
 
 type PrintName = keyof typeof printColors;
 
-const standardPrints: PrintName[] = [
+export const standardPrints: PrintName[] = [
   'Aqua',
   'Beach',
   'Bunny',
