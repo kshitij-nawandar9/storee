@@ -32,7 +32,7 @@ export interface Bill {
   paymentMode: PaymentMode;
 }
 
-export const DEFAULT_DISCOUNT_PERCENT = 20;
+export const DEFAULT_DISCOUNT_PERCENT = 25;
 
 const BILLS_KEY = 'storee_exhibition_bills';
 
