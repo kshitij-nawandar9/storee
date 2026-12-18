@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
-import { Download, FilePlus2, MessageCircle, Minus, Plus, Send, Trash2 } from 'lucide-react';
+import { CloudOff, Download, FilePlus2, MessageCircle, Minus, Plus, Send, Trash2 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { PRODUCTS_DATA } from '@/data/products';
+import { getAdminBills, saveAdminBill } from '@/services/api';
 import { RAKHI_HAMPERS } from '@/data/hampers';
 import type { Product } from '@/types';
 import {
@@ -15,6 +16,9 @@ import {
   downloadFile,
   lineMrp,
   loadBills,
+  markBillSynced,
+  mergeServerBills,
+  newBillId,
   nextBillNo,
   percentOff,
   saveBill,
@@ -104,7 +108,7 @@ export default function AdminBilling() {
   const [customerPhone, setCustomerPhone] = useState('');
   const [paymentMode, setPaymentMode] = useState<PaymentMode>('UPI');
   // Set once the bill is first saved, so later actions update the same bill.
-  const [saved, setSaved] = useState<{ billNo: string; createdAt: string } | null>(null);
+  const [saved, setSaved] = useState<{ id: string; billNo: string; createdAt: string } | null>(null);
   const [bills, setBills] = useState<Bill[]>(loadBills);
   const [busy, setBusy] = useState(false);
   // The item amount field being typed in, kept as raw text so it can be cleared and retyped.
@@ -122,6 +126,43 @@ export default function AdminBilling() {
   useEffect(() => {
     void import('jspdf');
   }, []);
+
+  // Upload one bill. A failure is left for the next sync, since the bill is already kept on the phone.
+  const uploadBill = async (bill: Bill) => {
+    try {
+      await saveAdminBill(bill);
+      setBills(markBillSynced(bill));
+    } catch (err) {
+      console.warn('[Billing] Bill not uploaded yet:', bill.billNo, err);
+    }
+  };
+
+  // Pull the server's bills, then upload any this phone still holds that the server does not.
+  const syncing = useRef(false);
+  const syncBills = async () => {
+    if (syncing.current) return;
+    syncing.current = true;
+    try {
+      const merged = mergeServerBills(await getAdminBills());
+      setBills(merged);
+      for (const bill of merged.filter((b) => !b.synced)) await uploadBill(bill);
+    } catch (err) {
+      console.warn('[Billing] Could not sync bills:', err);
+    } finally {
+      syncing.current = false;
+    }
+  };
+  const syncBillsRef = useRef(syncBills);
+  syncBillsRef.current = syncBills;
+
+  // Sync when the page opens and whenever the network comes back.
+  useEffect(() => {
+    if (!isAdmin) return;
+    const run = () => void syncBillsRef.current();
+    run();
+    window.addEventListener('online', run);
+    return () => window.removeEventListener('online', run);
+  }, [isAdmin]);
 
   const product = CATALOG.find((p) => p.id === productId);
   const variants = activeVariants(product);
@@ -142,6 +183,7 @@ export default function AdminBilling() {
 
   const todaysBills = useMemo(() => bills.filter((b) => isToday(b.createdAt)), [bills]);
   const todaysSales = todaysBills.reduce((sum, b) => sum + b.total, 0);
+  const pendingCount = bills.filter((b) => !b.synced).length;
 
   if (authLoading) return null;
 
@@ -243,9 +285,11 @@ export default function AdminBilling() {
       toast.error('Enter a valid customer WhatsApp number');
       return null;
     }
-    const meta = saved || { billNo: nextBillNo(), createdAt: new Date().toISOString() };
+    const meta = saved || { id: newBillId(), billNo: nextBillNo(), createdAt: new Date().toISOString() };
     const bill: Bill = {
       ...meta,
+      updatedAt: new Date().toISOString(),
+      synced: false,
       customerName: customerName.trim(),
       customerPhone: customerPhone.trim(),
       lines: lines.map((line) => ({
@@ -261,7 +305,9 @@ export default function AdminBilling() {
       paymentMode,
     };
     setSaved(meta);
+    // Saved on the phone first, so the bill survives a dropped connection; the upload follows.
     setBills(saveBill(bill));
+    void uploadBill(bill);
     return bill;
   };
 
@@ -295,7 +341,8 @@ export default function AdminBilling() {
   const sendPdf = async () => {
     const bill = commitBill(false);
     if (!bill) return;
-    const signature = JSON.stringify(bill);
+    // Identifies the bill's content, ignoring the timestamp that changes on every tap.
+    const signature = JSON.stringify({ ...bill, updatedAt: '', synced: false });
     setBusy(true);
     try {
       const file =
@@ -666,7 +713,7 @@ export default function AdminBilling() {
             <ul>
               {todaysBills.map((bill) => (
                 <li
-                  key={bill.billNo}
+                  key={bill.id}
                   className="flex items-center justify-between gap-3 py-2.5"
                   style={{ borderTop: '1px solid #F8EDDA' }}
                 >
@@ -676,6 +723,7 @@ export default function AdminBilling() {
                     </p>
                     <p className="text-xs" style={{ color: '#8a7e78' }}>
                       {rupees(bill.total)} · {bill.paymentMode}
+                      {!bill.synced && <span style={{ color: '#b3261e' }}> · not on server yet</span>}
                     </p>
                   </div>
                   <button
@@ -692,9 +740,28 @@ export default function AdminBilling() {
               ))}
             </ul>
           )}
-          <p className="text-xs mt-3" style={{ color: '#8a7e78' }}>
-            Bills are stored on this phone's browser only. Keep using the same phone and browser through the day.
-          </p>
+          {pendingCount > 0 ? (
+            <div
+              className="flex items-center justify-between gap-3 mt-3 rounded-xl px-3 py-2"
+              style={{ background: 'rgba(179,38,30,0.06)' }}
+            >
+              <p className="text-xs flex items-center gap-2" style={{ color: '#b3261e' }}>
+                <CloudOff className="w-4 h-4 flex-shrink-0" />
+                {pendingCount} {pendingCount === 1 ? 'bill is' : 'bills are'} saved on this phone only, waiting for the
+                network.
+              </p>
+              <button
+                type="button"
+                className="text-xs font-semibold underline flex-shrink-0 h-10 px-1"
+                style={{ color: '#b3261e' }}
+                onClick={() => void syncBills()}
+              >
+                Retry
+              </button>
+            </div>
+          ) : (
+            <p className="text-xs mt-3" style={{ color: '#8a7e78' }}>All bills are saved to the server.</p>
+          )}
         </section>
       </div>
     </div>

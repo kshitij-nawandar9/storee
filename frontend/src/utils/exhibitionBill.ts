@@ -16,8 +16,14 @@ export interface BillLine {
 export type PaymentMode = 'UPI' | 'Cash';
 
 export interface Bill {
+  /** Generated on the phone, so the server can tell a retry or an edit from a new bill. */
+  id: string;
   billNo: string;
   createdAt: string;
+  /** When this copy was last changed on the phone. */
+  updatedAt: string;
+  /** True once the server holds exactly this copy. */
+  synced: boolean;
   customerName: string;
   customerPhone: string;
   lines: BillLine[];
@@ -65,21 +71,95 @@ const formatDate = (iso: string) =>
     minute: '2-digit',
   });
 
+export const newBillId = (): string =>
+  globalThis.crypto?.randomUUID?.() ??
+  'xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx'.replace(/x/g, () => Math.floor(Math.random() * 16).toString(16));
+
+const storeBills = (bills: Bill[]) => safeStorage.set(BILLS_KEY, JSON.stringify(bills));
+
 export function loadBills(): Bill[] {
+  let parsed: unknown;
   try {
-    const parsed = JSON.parse(safeStorage.get(BILLS_KEY) || '[]');
-    return Array.isArray(parsed) ? parsed : [];
+    parsed = JSON.parse(safeStorage.get(BILLS_KEY) || '[]');
   } catch {
     return [];
   }
-}
+  if (!Array.isArray(parsed)) return [];
 
-/** Insert the bill, or replace the saved copy with the same number. Returns the full list, newest first. */
-export function saveBill(bill: Bill): Bill[] {
-  const bills = [bill, ...loadBills().filter((b) => b.billNo !== bill.billNo)];
-  safeStorage.set(BILLS_KEY, JSON.stringify(bills));
+  // Bills saved before server sync existed have no id; give them one so they get uploaded too.
+  const needsUpgrade = parsed.some((b) => !b.id);
+  const bills: Bill[] = parsed.map((b) =>
+    b.id ? b : { ...b, id: newBillId(), updatedAt: b.createdAt, synced: false }
+  );
+  if (needsUpgrade) storeBills(bills);
   return bills;
 }
+
+/** Insert the bill, or replace the saved copy with the same id. Returns the full list, newest first. */
+export function saveBill(bill: Bill): Bill[] {
+  const bills = [bill, ...loadBills().filter((b) => b.id !== bill.id)];
+  storeBills(bills);
+  return bills;
+}
+
+/** Mark a bill as held by the server, unless it has been edited again since that copy was sent. */
+export function markBillSynced(sent: Pick<Bill, 'id' | 'updatedAt'>): Bill[] {
+  const bills = loadBills().map((b) =>
+    b.id === sent.id && b.updatedAt === sent.updatedAt ? { ...b, synced: true } : b
+  );
+  storeBills(bills);
+  return bills;
+}
+
+/**
+ * Combine the server's bills with this phone's. A bill still waiting to upload wins over the
+ * server's older copy; everything else comes from the server. Returns the list, newest first.
+ */
+export function mergeServerBills(serverBills: Bill[]): Bill[] {
+  const pending = loadBills().filter((b) => !b.synced);
+  const pendingIds = new Set(pending.map((b) => b.id));
+  const bills = [...pending, ...serverBills.filter((b) => !pendingIds.has(b.id))].sort((a, b) =>
+    b.createdAt.localeCompare(a.createdAt)
+  );
+  storeBills(bills);
+  return bills;
+}
+
+/** The server keeps money in paise, like orders; the billing page works in whole rupees. */
+export const billToApi = (bill: Bill) => ({
+  billNo: bill.billNo,
+  customerName: bill.customerName,
+  customerPhone: bill.customerPhone,
+  lines: bill.lines.map((line) => ({ ...line, unitPrice: line.unitPrice * 100, amount: line.amount * 100 })),
+  subtotal: bill.subtotal * 100,
+  total: bill.total * 100,
+  paymentMode: bill.paymentMode,
+  billedAt: bill.createdAt,
+});
+
+export interface ApiBill extends Omit<ReturnType<typeof billToApi>, 'paymentMode'> {
+  id: string;
+  paymentMode: string;
+  updatedAt: string;
+}
+
+export const billFromApi = (bill: ApiBill): Bill => ({
+  id: bill.id,
+  billNo: bill.billNo,
+  createdAt: new Date(bill.billedAt).toISOString(),
+  updatedAt: bill.updatedAt,
+  synced: true,
+  customerName: bill.customerName,
+  customerPhone: bill.customerPhone,
+  lines: (bill.lines || []).map((line) => ({
+    ...line,
+    unitPrice: Math.round(line.unitPrice / 100),
+    amount: Math.round(line.amount / 100),
+  })),
+  subtotal: Math.round(bill.subtotal / 100),
+  total: Math.round(bill.total / 100),
+  paymentMode: bill.paymentMode === 'Cash' ? 'Cash' : 'UPI',
+});
 
 /**
  * Next invoice number, e.g. STR-181226-101: the date (DDMMYY) then a running number.

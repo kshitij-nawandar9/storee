@@ -76,6 +76,13 @@ func SetupRoutes(router *gin.Engine, db *gorm.DB, cfg *config.Config) {
 				adminProducts.PUT("/:id", adminHandler.UpdateProduct)
 				adminProducts.DELETE("/:id", adminHandler.DeleteProduct)
 			}
+			// In-person (exhibition) bills from the admin billing page
+			billHandler := handlers.NewBillHandler(db)
+			adminBills := admin.Group("/bills")
+			{
+				adminBills.GET("", billHandler.GetBills)
+				adminBills.PUT("/:id", billHandler.SaveBill)
+			}
 			adminOrders := admin.Group("/orders")
 			{
 				adminOrders.GET("", adminHandler.GetAllOrders)
