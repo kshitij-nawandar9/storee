@@ -10,7 +10,6 @@ import {
   billDiscount,
   buildBillPdf,
   customerMessage,
-  discountPercent,
   downloadFile,
   lineMrp,
   loadBills,
@@ -18,7 +17,6 @@ import {
   mergeServerBills,
   newBillId,
   nextBillNo,
-  percentOff,
   saveBill,
   whatsappLink,
   whatsappNumber,
@@ -39,24 +37,28 @@ const cardStyle = { background: '#FFFDF9', border: '1px solid #F0E0C6' };
 const labelClass = 'block text-xs font-semibold mb-1.5';
 const labelStyle = { color: '#6b635b' };
 
-/** A bill line while it is being edited: the discount and amount are kept as typed. */
+/** A bill line while it is being edited. */
 interface DraftLine extends Omit<BillLine, 'amount'> {
-  discountInput: string;
-  /** Empty means "MRP less the discount %"; otherwise the line amount typed by hand. */
+  /** Rupees taken off each piece. */
+  unitDiscount: number;
+  /** Empty means "MRP less the discount on each piece"; otherwise the line amount typed by hand. */
   amountInput: string;
 }
 
-const clampPercent = (input: string) => Math.min(100, Math.max(0, Number(input) || 0));
+const wholeRupees = (input: string) => Math.max(0, Math.round(Number(input) || 0));
 
-/**
- * What the customer pays for a line: the typed amount if there is one, else MRP less the line's
- * discount. The discount is taken off one piece and rounded to a rupee, then multiplied, so three
- * pieces always cost three times one piece.
- */
+/** The per-piece discount that best matches a line amount, so it carries over when the quantity changes. */
+const unitDiscountFor = (line: DraftLine, amount: number) =>
+  Math.max(0, Math.round((lineMrp(line) - amount) / line.quantity));
+
+/** What the customer pays for a line: the typed amount if there is one, else MRP less the discount on each piece. */
 const lineNet = (line: DraftLine) =>
   line.amountInput.trim() !== ''
-    ? Math.max(0, Math.round(Number(line.amountInput) || 0))
-    : Math.round(line.unitPrice * (1 - clampPercent(line.discountInput) / 100)) * line.quantity;
+    ? wholeRupees(line.amountInput)
+    : Math.max(0, line.unitPrice - line.unitDiscount) * line.quantity;
+
+/** Rupees taken off the whole line. */
+const lineDiscount = (line: DraftLine) => Math.max(0, lineMrp(line) - lineNet(line));
 
 /**
  * Spread a typed bill total across the items, in proportion to what each one currently costs,
@@ -79,12 +81,14 @@ function spreadTotal(lines: DraftLine[], target: number): DraftLine[] {
     leftover -= 1;
   }
 
-  return lines.map((line, i) => ({
-    ...line,
-    amountInput: String(amounts[i]),
-    discountInput: String(Math.max(0, percentOff(lineMrp(line), amounts[i]))),
-  }));
+  return lines.map((line, i) => setLineAmountTo(line, amounts[i]));
 }
+
+const setLineAmountTo = (line: DraftLine, amount: number): DraftLine => ({
+  ...line,
+  amountInput: String(amount),
+  unitDiscount: unitDiscountFor(line, amount),
+});
 
 const isToday = (iso: string) => new Date(iso).toDateString() === new Date().toDateString();
 
@@ -100,13 +104,9 @@ export default function AdminBilling() {
   const [quantity, setQuantity] = useState(1);
 
   const [lines, setLines] = useState<DraftLine[]>([]);
-  // A discount % typed for the whole bill, which newly added items also get.
-  // Null means each new item gets its own discount, from its MRP and selling price.
-  const [discountInput, setDiscountInput] = useState<string | null>(null);
   // The bill-level fields while they are being typed in, kept as raw text. The final amount also
   // remembers the items as they were when typing began, so each keystroke re-spreads from there.
-  const [billDiscountDraft, setBillDiscountDraft] = useState<string | null>(null);
-  const [finalDraft, setFinalDraft] = useState<{ text: string; base: DraftLine[] } | null>(null);
+  const [billDraft, setBillDraft] = useState<{ field: 'discount' | 'final'; text: string; base: DraftLine[] } | null>(null);
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
   const [paymentMode, setPaymentMode] = useState<PaymentMode>('UPI');
@@ -114,8 +114,8 @@ export default function AdminBilling() {
   const [saved, setSaved] = useState<{ id: string; billNo: string; createdAt: string } | null>(null);
   const [bills, setBills] = useState<Bill[]>(loadBills);
   const [busy, setBusy] = useState(false);
-  // The item amount field being typed in, kept as raw text so it can be cleared and retyped.
-  const [amountDraft, setAmountDraft] = useState<{ key: string; text: string } | null>(null);
+  // The item discount or amount field being typed in, kept as raw text so it can be cleared and retyped.
+  const [lineDraft, setLineDraft] = useState<{ key: string; field: 'discount' | 'amount'; text: string } | null>(null);
 
   useEffect(() => {
     if (authLoading) return;
@@ -174,15 +174,6 @@ export default function AdminBilling() {
   const total = lines.reduce((sum, line) => sum + lineNet(line), 0);
   const totals = { subtotal, total };
   const discount = billDiscount(totals);
-  // With no items yet, the field shows the typed bill discount, if any.
-  // When every item carries the same typed %, that is shown as is; otherwise the overall % actually given.
-  const sharedDiscount =
-    lines.length > 0 && lines.every((l) => l.amountInput === '' && l.discountInput === lines[0].discountInput)
-      ? lines[0].discountInput
-      : null;
-  const billDiscountValue =
-    lines.length === 0 ? discountInput ?? '' : sharedDiscount ?? String(Math.max(0, discountPercent(totals)));
-
   const todaysBills = useMemo(() => bills.filter((b) => isToday(b.createdAt)), [bills]);
   const todaysSales = todaysBills.reduce((sum, b) => sum + b.total, 0);
   const pendingCount = bills.filter((b) => !b.synced).length;
@@ -232,7 +223,7 @@ export default function AdminBilling() {
               ...(custom ? { customText: custom } : {}),
               unitPrice: product.mrp,
               quantity: count,
-              discountInput: discountInput ?? String(product.discountPercent),
+              unitDiscount: product.mrp - product.sellingPrice,
               amountInput: '',
             },
           ];
@@ -245,33 +236,34 @@ export default function AdminBilling() {
   const editLine = (key: string, change: (line: DraftLine) => DraftLine) =>
     setLines(lines.map((line) => (line.key === key ? change(line) : line)));
 
-  // A typed line amount belongs to the old quantity, so it falls back to the line's discount %.
+  // A typed line amount belongs to the old quantity, so it falls back to the discount on each piece.
   const changeLineQuantity = (key: string, delta: number) =>
     editLine(key, (line) => ({ ...line, quantity: Math.max(1, line.quantity + delta), amountInput: '' }));
 
-  const setLineDiscount = (key: string, value: string) =>
-    editLine(key, (line) => ({ ...line, discountInput: value, amountInput: '' }));
-
-  // Typing an amount also rewrites the line's discount % to match it.
+  // Typing an amount also updates the discount on each piece to match it.
   const setLineAmount = (key: string, value: string) =>
     editLine(key, (line) => {
       if (value.trim() === '') return { ...line, amountInput: '' };
       const next = { ...line, amountInput: value };
-      return { ...next, discountInput: String(Math.max(0, percentOff(lineMrp(next), lineNet(next)))) };
+      return { ...next, unitDiscount: unitDiscountFor(next, lineNet(next)) };
     });
 
-  // Typing a bill-level discount applies it to every item, and makes it the default for new items.
-  const setBillDiscount = (value: string) => {
-    setBillDiscountDraft(value);
-    setDiscountInput(value.trim() === '' ? null : value);
-    setLines(lines.map((line) => ({ ...line, discountInput: value, amountInput: '' })));
-  };
+  // Typing a line discount sets the line amount to MRP less that many rupees.
+  const setLineDiscount = (key: string, value: string) =>
+    editLine(key, (line) => setLineAmountTo(line, Math.max(0, lineMrp(line) - wholeRupees(value))));
 
-  // Typing a final amount spreads it across the items; clearing the field puts the items back.
-  const setFinalAmount = (value: string) => {
-    const base = finalDraft?.base ?? lines;
-    setFinalDraft({ text: value, base });
-    setLines(value.trim() === '' ? base : spreadTotal(base, Math.max(0, Math.round(Number(value) || 0))));
+  // Typing a bill discount or a final amount spreads the new total across the items;
+  // clearing the field puts the items back as they were when typing began.
+  const setBillField = (field: 'discount' | 'final', value: string) => {
+    const base = billDraft?.base ?? lines;
+    setBillDraft({ field, text: value, base });
+    if (value.trim() === '') {
+      setLines(base);
+      return;
+    }
+    const baseMrp = base.reduce((sum, line) => sum + lineMrp(line), 0);
+    const target = field === 'final' ? wholeRupees(value) : Math.max(0, baseMrp - wholeRupees(value));
+    setLines(spreadTotal(base, target));
   };
 
   const removeLine = (key: string) => setLines(lines.filter((line) => line.key !== key));
@@ -386,7 +378,6 @@ export default function AdminBilling() {
 
   const startNewBill = () => {
     setLines([]);
-    setDiscountInput(null);
     setCustomerName('');
     setCustomerPhone('');
     setPaymentMode('UPI');
@@ -526,17 +517,28 @@ export default function AdminBilling() {
                   </div>
                   <div className="grid grid-cols-2 gap-3 mt-2">
                     <div>
-                      <label className={labelClass} style={labelStyle} htmlFor={`disc-${line.key}`}>Discount %</label>
+                      <label className={labelClass} style={labelStyle} htmlFor={`disc-${line.key}`}>Discount (₹)</label>
                       <input
                         id={`disc-${line.key}`}
                         className="input"
                         style={{ ...fieldStyle, padding: '0.55rem 0.9rem' }}
                         type="number"
-                        inputMode="decimal"
+                        inputMode="numeric"
                         min={0}
-                        max={100}
-                        value={line.discountInput}
-                        onChange={(e) => setLineDiscount(line.key, e.target.value)}
+                        value={
+                          lineDraft?.key === line.key && lineDraft.field === 'discount'
+                            ? lineDraft.text
+                            : String(lineDiscount(line))
+                        }
+                        onFocus={(e) => {
+                          setLineDraft({ key: line.key, field: 'discount', text: String(lineDiscount(line)) });
+                          e.target.select();
+                        }}
+                        onChange={(e) => {
+                          setLineDraft({ key: line.key, field: 'discount', text: e.target.value });
+                          setLineDiscount(line.key, e.target.value);
+                        }}
+                        onBlur={() => setLineDraft(null)}
                       />
                     </div>
                     <div>
@@ -548,16 +550,20 @@ export default function AdminBilling() {
                         type="number"
                         inputMode="numeric"
                         min={0}
-                        value={amountDraft?.key === line.key ? amountDraft.text : String(lineNet(line))}
+                        value={
+                          lineDraft?.key === line.key && lineDraft.field === 'amount'
+                            ? lineDraft.text
+                            : String(lineNet(line))
+                        }
                         onFocus={(e) => {
-                          setAmountDraft({ key: line.key, text: String(lineNet(line)) });
+                          setLineDraft({ key: line.key, field: 'amount', text: String(lineNet(line)) });
                           e.target.select();
                         }}
                         onChange={(e) => {
-                          setAmountDraft({ key: line.key, text: e.target.value });
+                          setLineDraft({ key: line.key, field: 'amount', text: e.target.value });
                           setLineAmount(line.key, e.target.value);
                         }}
-                        onBlur={() => setAmountDraft(null)}
+                        onBlur={() => setLineDraft(null)}
                       />
                     </div>
                   </div>
@@ -606,23 +612,22 @@ export default function AdminBilling() {
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className={labelClass} style={labelStyle} htmlFor="bill-discount">Discount %</label>
+              <label className={labelClass} style={labelStyle} htmlFor="bill-discount">Discount (₹)</label>
               <input
                 id="bill-discount"
                 className="input"
                 style={fieldStyle}
                 type="number"
-                inputMode="decimal"
+                inputMode="numeric"
                 min={0}
-                max={100}
-                placeholder="Per item"
-                value={billDiscountDraft ?? billDiscountValue}
+                disabled={lines.length === 0}
+                value={billDraft?.field === 'discount' ? billDraft.text : String(Math.max(0, discount))}
                 onFocus={(e) => {
-                  setBillDiscountDraft(billDiscountValue);
+                  setBillDraft({ field: 'discount', text: String(Math.max(0, discount)), base: lines });
                   e.target.select();
                 }}
-                onChange={(e) => setBillDiscount(e.target.value)}
-                onBlur={() => setBillDiscountDraft(null)}
+                onChange={(e) => setBillField('discount', e.target.value)}
+                onBlur={() => setBillDraft(null)}
               />
             </div>
             <div>
@@ -635,13 +640,13 @@ export default function AdminBilling() {
                 inputMode="numeric"
                 min={0}
                 disabled={lines.length === 0}
-                value={finalDraft?.text ?? String(total)}
+                value={billDraft?.field === 'final' ? billDraft.text : String(total)}
                 onFocus={(e) => {
-                  setFinalDraft({ text: String(total), base: lines });
+                  setBillDraft({ field: 'final', text: String(total), base: lines });
                   e.target.select();
                 }}
-                onChange={(e) => setFinalAmount(e.target.value)}
-                onBlur={() => setFinalDraft(null)}
+                onChange={(e) => setBillField('final', e.target.value)}
+                onBlur={() => setBillDraft(null)}
               />
             </div>
           </div>

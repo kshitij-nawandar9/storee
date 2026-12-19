@@ -45,10 +45,6 @@ const STORE_INSTAGRAM = '@thestoree.in';
 /** Line value at full price, before any discount. */
 export const lineMrp = (line: Pick<BillLine, 'unitPrice' | 'quantity'>) => line.unitPrice * line.quantity;
 
-/** Share of `full` that was taken off to reach `paid`, to one decimal place (20, 22.5, ...). */
-export const percentOff = (full: number, paid: number) =>
-  full > 0 ? Math.round(((full - paid) / full) * 1000) / 10 : 0;
-
 /** Sum of the line amounts, before any rounding of the bill total. */
 export const itemsTotal = (bill: Pick<Bill, 'lines'>) => bill.lines.reduce((sum, line) => sum + line.amount, 0);
 
@@ -56,9 +52,6 @@ export const itemsTotal = (bill: Pick<Bill, 'lines'>) => bill.lines.reduce((sum,
 export const roundOff = (bill: Pick<Bill, 'lines' | 'total'>) => bill.total - itemsTotal(bill);
 
 export const billDiscount = (bill: Pick<Bill, 'subtotal' | 'total'>) => bill.subtotal - bill.total;
-
-/** Overall discount as a share of the subtotal. */
-export const discountPercent = (bill: Pick<Bill, 'subtotal' | 'total'>) => percentOff(bill.subtotal, bill.total);
 
 const formatRupees = (amount: number) => amount.toLocaleString('en-IN');
 
@@ -344,8 +337,8 @@ export async function buildBillPdf(bill: Bill): Promise<File> {
     font('normal', 9.5);
     doc.text(String(line.quantity), qtyX, textY, { align: 'right' });
     doc.text(formatRupees(line.unitPrice), rateX, textY, { align: 'right' });
-    const off = percentOff(lineMrp(line), line.amount);
-    doc.text(off > 0 ? `${off}%` : '-', discX, textY, { align: 'right' });
+    const off = lineMrp(line) - line.amount;
+    doc.text(off > 0 ? formatRupees(off) : '-', discX, textY, { align: 'right' });
     font('bold', 9.5);
     doc.text(formatRupees(line.amount), right - 4, textY, { align: 'right' });
     y += rowHeight;
@@ -384,7 +377,7 @@ export async function buildBillPdf(bill: Bill): Promise<File> {
   const saved = billDiscount(bill);
   if (saved > 0) {
     font('bold', 8.5, [31, 143, 78]);
-    doc.text(`You saved ${money(saved)} (${discountPercent(bill)}%)`, right - 4, y + 15, { align: 'right' });
+    doc.text(`You saved ${money(saved)}`, right - 4, y + 15, { align: 'right' });
   }
 
   // Footer, pinned to the bottom of the last page.
