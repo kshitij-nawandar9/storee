@@ -31,6 +31,7 @@ type BillLineRequest struct {
 	Key         string `json:"key"`
 	ProductName string `json:"productName" binding:"required"`
 	ColorName   string `json:"colorName"`
+	CustomText  string `json:"customText,omitempty" binding:"max=100"` // name or text to put on the product
 	UnitPrice   int64  `json:"unitPrice" binding:"min=0"` // MRP per piece, in paise
 	Quantity    int    `json:"quantity" binding:"required,min=1"`
 	Amount      int64  `json:"amount" binding:"min=0"` // charged for the line, in paise

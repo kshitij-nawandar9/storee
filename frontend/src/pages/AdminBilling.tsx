@@ -95,6 +95,8 @@ export default function AdminBilling() {
 
   const [productId, setProductId] = useState('');
   const [print, setPrint] = useState('');
+  // The customisation typed for each piece being added, by position. Pieces left blank have none.
+  const [customTexts, setCustomTexts] = useState<string[]>([]);
   const [quantity, setQuantity] = useState(1);
 
   const [lines, setLines] = useState<DraftLine[]>([]);
@@ -196,6 +198,7 @@ export default function AdminBilling() {
   const selectProduct = (id: string) => {
     setProductId(id);
     setPrint(CATALOG.find((p) => p.id === id)?.prints[0] || '');
+    setCustomTexts([]);
     setQuantity(1);
   };
 
@@ -204,28 +207,38 @@ export default function AdminBilling() {
       toast.error('Select a product first');
       return;
     }
-    const key = `${product.id}:${print}`;
-    const existing = lines.find((line) => line.key === key);
-    if (existing) {
-      setLines(
-        lines.map((line) =>
-          line.key === key ? { ...line, quantity: line.quantity + quantity, amountInput: '' } : line
-        )
-      );
-    } else {
-      setLines([
-        ...lines,
-        {
-          key,
-          productName: product.name,
-          colorName: print,
-          unitPrice: product.mrp,
-          quantity,
-          discountInput: discountInput ?? String(product.discountPercent),
-          amountInput: '',
-        },
-      ]);
+    // Pieces with the same customisation (or none) share a line; each different one gets its own.
+    const pieces = new Map<string, { custom: string; quantity: number }>();
+    for (let i = 0; i < quantity; i++) {
+      const custom = (customTexts[i] || '').trim();
+      const key = `${product.id}:${print}${custom ? `:${custom.toLowerCase()}` : ''}`;
+      const piece = pieces.get(key);
+      if (piece) piece.quantity += 1;
+      else pieces.set(key, { custom, quantity: 1 });
     }
+
+    let next = lines;
+    for (const [key, { custom, quantity: count }] of pieces) {
+      next = next.some((line) => line.key === key)
+        ? next.map((line) =>
+            line.key === key ? { ...line, quantity: line.quantity + count, amountInput: '' } : line
+          )
+        : [
+            ...next,
+            {
+              key,
+              productName: product.name,
+              colorName: print,
+              ...(custom ? { customText: custom } : {}),
+              unitPrice: product.mrp,
+              quantity: count,
+              discountInput: discountInput ?? String(product.discountPercent),
+              amountInput: '',
+            },
+          ];
+    }
+    setLines(next);
+    setCustomTexts([]);
     setQuantity(1);
   };
 
@@ -293,6 +306,7 @@ export default function AdminBilling() {
         key: line.key,
         productName: line.productName,
         colorName: line.colorName,
+        ...(line.customText ? { customText: line.customText } : {}),
         unitPrice: line.unitPrice,
         quantity: line.quantity,
         amount: lineNet(line),
@@ -379,6 +393,7 @@ export default function AdminBilling() {
     setSaved(null);
     setProductId('');
     setPrint('');
+    setCustomTexts([]);
     setQuantity(1);
     window.scrollTo({ top: 0 });
   };
@@ -429,7 +444,7 @@ export default function AdminBilling() {
           </select>
 
           <span className={labelClass} style={labelStyle}>Quantity</span>
-          <div className="flex items-center gap-3">
+          <div className="flex mb-3">
             <div className="flex items-center rounded-full" style={{ border: '1.5px solid #F0E0C6' }}>
               <button
                 type="button"
@@ -449,10 +464,33 @@ export default function AdminBilling() {
                 <Plus className="w-4 h-4" />
               </button>
             </div>
-            <button type="button" className="btn-primary flex-1" onClick={addLine}>
-              <Plus className="w-4 h-4" /> Add to bill
-            </button>
           </div>
+
+          <span className={labelClass} style={labelStyle}>
+            Customisation (optional){quantity > 1 ? ' · one per piece' : ''}
+          </span>
+          {Array.from({ length: quantity }, (_, i) => (
+            <input
+              key={i}
+              aria-label={quantity > 1 ? `Customisation for piece ${i + 1}` : 'Customisation'}
+              className="input mb-2"
+              style={fieldStyle}
+              type="text"
+              maxLength={100}
+              placeholder={quantity > 1 ? `Piece ${i + 1}: name or text` : 'Name or text to put on the product'}
+              value={customTexts[i] || ''}
+              onChange={(e) => {
+                const texts = Array.from({ length: quantity }, (_, j) => customTexts[j] || '');
+                texts[i] = e.target.value;
+                setCustomTexts(texts);
+              }}
+              disabled={!product}
+            />
+          ))}
+
+          <button type="button" className="btn-primary w-full mt-1" onClick={addLine}>
+            <Plus className="w-4 h-4" /> Add to bill
+          </button>
         </section>
 
         {/* Items */}
@@ -470,6 +508,9 @@ export default function AdminBilling() {
                       <p className="text-xs" style={{ color: '#8a7e78' }}>
                         {line.colorName ? `${line.colorName} · ` : ''}MRP {rupees(line.unitPrice)} each
                       </p>
+                      {line.customText && (
+                        <p className="text-xs break-words" style={{ color: '#C4756E' }}>Customisation: "{line.customText}"</p>
+                      )}
                     </div>
                     <div className="text-right whitespace-nowrap">
                       <p
