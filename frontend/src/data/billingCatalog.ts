@@ -1,7 +1,6 @@
 import type { Product } from '@/types';
 import { PRODUCTS_DATA, standardPrints } from '@/data/products';
 import { RAKHI_HAMPERS } from '@/data/hampers';
-import { percentOff } from '@/utils/exhibitionBill';
 
 /** One row of the billing page's product list. Prices are in whole rupees. */
 export interface BillingItem {
@@ -9,8 +8,6 @@ export interface BillingItem {
   name: string;
   mrp: number;
   sellingPrice: number;
-  /** The discount a new bill line starts with: it takes the MRP down to the selling price. */
-  discountPercent: number;
   /** Print names to choose from; empty when the item has no print options. */
   prints: string[];
 }
@@ -59,7 +56,6 @@ const sheetItems: BillingItem[] = PRICE_SHEET.map(([name, mrp, sellingPrice, pri
   name,
   mrp: toTen(mrp),
   sellingPrice: toTen(sellingPrice),
-  discountPercent: percentOff(toTen(mrp), toTen(sellingPrice)),
   prints: printsFrom === NO_PRINTS ? [] : printsFrom ? storePrints(printsFrom) : [...standardPrints],
 }));
 
@@ -71,7 +67,6 @@ const hamperItem = (hamper: Product, discountPercent: number): BillingItem => {
     name: hamper.name,
     mrp,
     sellingPrice: Math.round(mrp * (1 - discountPercent / 100)),
-    discountPercent,
     prints: (hamper.variants || []).filter((v) => v.isActive).map((v) => v.colorName),
   };
 };
