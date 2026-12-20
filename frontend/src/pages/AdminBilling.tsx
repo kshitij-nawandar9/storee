@@ -17,6 +17,7 @@ import {
   mergeServerBills,
   newBillId,
   nextBillNo,
+  piecesToDeliver,
   saveBill,
   whatsappLink,
   whatsappNumber,
@@ -221,6 +222,8 @@ export default function AdminBilling() {
               productName: product.name,
               colorName: print,
               ...(custom ? { customText: custom } : {}),
+              // A customised piece is made after the sale, so it starts as still to be delivered.
+              toBeDelivered: custom !== '',
               unitPrice: product.mrp,
               quantity: count,
               unitDiscount: product.mrp - product.sellingPrice,
@@ -299,6 +302,7 @@ export default function AdminBilling() {
         productName: line.productName,
         colorName: line.colorName,
         ...(line.customText ? { customText: line.customText } : {}),
+        ...(line.toBeDelivered ? { toBeDelivered: true } : {}),
         unitPrice: line.unitPrice,
         quantity: line.quantity,
         amount: lineNet(line),
@@ -597,6 +601,32 @@ export default function AdminBilling() {
                       <Trash2 className="w-4 h-4" />
                     </button>
                   </div>
+                  <div
+                    className="grid grid-cols-2 mt-2 rounded-full overflow-hidden"
+                    style={{ border: '1.5px solid #F0E0C6' }}
+                    role="radiogroup"
+                    aria-label={`${line.productName} delivery`}
+                  >
+                    {[
+                      { label: 'Delivered', value: false },
+                      { label: 'To be delivered', value: true },
+                    ].map((option) => {
+                      const selected = Boolean(line.toBeDelivered) === option.value;
+                      return (
+                        <button
+                          key={option.label}
+                          type="button"
+                          role="radio"
+                          aria-checked={selected}
+                          className="h-10 text-xs font-semibold"
+                          style={{ background: selected ? '#C4756E' : 'transparent', color: selected ? '#fff' : '#6b635b' }}
+                          onClick={() => editLine(line.key, (l) => ({ ...l, toBeDelivered: option.value }))}
+                        >
+                          {option.label}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </li>
               ))}
             </ul>
@@ -769,6 +799,9 @@ export default function AdminBilling() {
                     </p>
                     <p className="text-xs" style={{ color: '#8a7e78' }}>
                       {rupees(bill.total)} · {bill.paymentMode}
+                      {piecesToDeliver(bill) > 0 && (
+                        <span style={{ color: '#C4756E' }}> · {piecesToDeliver(bill)} to deliver</span>
+                      )}
                       {!bill.synced && <span style={{ color: '#b3261e' }}> · not on server yet</span>}
                     </p>
                   </div>
