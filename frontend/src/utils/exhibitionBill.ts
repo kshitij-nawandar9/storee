@@ -9,6 +9,8 @@ export interface BillLine {
   colorName: string;
   /** The name or text the customer wants on the product, if any. */
   customText?: string;
+  /** True when the item was not handed over at the stall and will be sent later. */
+  toBeDelivered?: boolean;
   unitPrice: number;
   quantity: number;
   /** What the customer pays for this line, after its own discount. */
@@ -50,6 +52,10 @@ export const itemsTotal = (bill: Pick<Bill, 'lines'>) => bill.lines.reduce((sum,
 
 /** Difference between the charged total and the sum of the lines: negative when rounded down. */
 export const roundOff = (bill: Pick<Bill, 'lines' | 'total'>) => bill.total - itemsTotal(bill);
+
+/** How many pieces on the bill are still to be delivered. */
+export const piecesToDeliver = (bill: Pick<Bill, 'lines'>) =>
+  bill.lines.reduce((sum, line) => sum + (line.toBeDelivered ? line.quantity : 0), 0);
 
 export const billDiscount = (bill: Pick<Bill, 'subtotal' | 'total'>) => bill.subtotal - bill.total;
 
@@ -314,7 +320,11 @@ export async function buildBillPdf(bill: Bill): Promise<File> {
   bill.lines.forEach((line, i) => {
     const name: string[] = doc.splitTextToSize(line.productName, qtyX - left - 14);
     // The print and the customisation each take a small line under the product name.
-    const details = [line.colorName, line.customText ? `Customisation: ${line.customText}` : '']
+    const details = [
+      line.colorName,
+      line.customText ? `Customisation: ${line.customText}` : '',
+      line.toBeDelivered ? 'To be delivered' : '',
+    ]
       .filter(Boolean)
       .flatMap((text): string[] => doc.splitTextToSize(text, qtyX - left - 14));
     const rowHeight = name.length * 4.4 + details.length * 4.2 + 5;
