@@ -1,9 +1,10 @@
 import { Link, useLocation } from 'react-router-dom';
-import { Package, BarChart3 } from 'lucide-react';
+import { Package, BarChart3, ReceiptText } from 'lucide-react';
 
 const tabs = [
   { to: '/admin/orders', label: 'Orders', icon: Package },
   { to: '/admin/analytics', label: 'Analytics', icon: BarChart3 },
+  { to: '/admin/bills', label: 'Bills', icon: ReceiptText },
 ];
 
 export default function AdminTabs() {

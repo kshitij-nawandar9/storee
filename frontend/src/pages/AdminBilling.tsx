@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { CloudOff, Download, FilePlus2, MessageCircle, Minus, Plus, Send, Trash2 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
@@ -401,6 +401,9 @@ export default function AdminBilling() {
           <h1 className="font-serif text-2xl font-medium" style={{ color: '#2a2220' }}>
             Billing{saved ? ` · ${saved.billNo}` : ''}
           </h1>
+          <Link to="/admin/bills" className="text-sm font-semibold mt-1 inline-block" style={{ color: '#C4756E' }}>
+            View all bills
+          </Link>
         </div>
 
         {/* Add item */}
