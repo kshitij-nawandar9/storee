@@ -4,7 +4,7 @@ import { ArrowRight, RefreshCw } from 'lucide-react';
 import Img from '@/components/common/Img';
 import { PRODUCTS_DATA } from '@/data/products';
 import { useInView } from '@/hooks/useInView';
-import { SALE_DISCOUNT, SALE_NAME, getSalePrice, isSaleActive } from '@/utils/constants';
+import { SALE_DISCOUNT, SALE_EMOJI, SALE_NAME, getSalePrice, isSaleActive } from '@/utils/constants';
 import { useHampersLocked } from '@/utils/diwali';
 
 const WORDS = ['school runs', 'sleepovers', 'road trips', 'Diwali gifting', 'packing'];
@@ -280,7 +280,7 @@ export default function Hero() {
                   <textPath href="#stampCircle" textLength="276" lengthAdjust="spacing">{`${SALE_NAME.toUpperCase()} • ${discountPct}% OFF • `}</textPath>
                 </text>
               </svg>
-              <span className="absolute inset-0 flex items-center justify-center text-3xl" aria-hidden="true">🪔</span>
+              <span className="absolute inset-0 flex items-center justify-center text-3xl" aria-hidden="true">{SALE_EMOJI}</span>
             </Link>
           )}
         </div>

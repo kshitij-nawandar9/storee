@@ -11,13 +11,23 @@ export const SHIPPING_INFO = 'Orders will be dispatched in 7-9 working days. Del
 export const RETURN_POLICY_MESSAGE = 'Hassle-free 7-day replacement policy';
 
 // Product sale. Hampers are excluded from this discount.
-// The discount stops applying everywhere (banner, cart, checkout) once SALE_END_DATE passes.
-export const SALE_NAME = 'Diwali Sale';
-export const SALE_DISCOUNT = 0.25; // set to 0 to disable
-export const SALE_END_DATE = '2026-11-08T23:59:59+05:30'; // Diwali day
+// The discount applies everywhere (banner, cart, checkout) only between SALE_START_DATE and SALE_END_DATE.
+export const SALE_NAME = 'Birthday Sale'; // Storee turns 1
+export const SALE_EMOJI = '🎂';
+export const SALE_TAGLINE = 'Storee turns 1';
+export const SALE_PERIOD_LABEL = '31 Dec to 2 Jan';
+export const SALE_DISCOUNT = 0.4; // set to 0 to disable
+export const SALE_START_DATE = '2026-12-31T00:00:00+05:30';
+export const SALE_END_DATE = '2027-01-02T23:59:59+05:30';
 
-export const isSaleActive = () =>
-  SALE_DISCOUNT > 0 && Date.now() < new Date(SALE_END_DATE).getTime();
+export const isSaleActive = () => {
+  const now = Date.now();
+  return (
+    SALE_DISCOUNT > 0 &&
+    now >= new Date(SALE_START_DATE).getTime() &&
+    now < new Date(SALE_END_DATE).getTime()
+  );
+};
 
 // Last day to order and still receive it by Diwali, given the 7-9 working day dispatch.
 // The note is hidden automatically after this date.
