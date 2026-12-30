@@ -5,9 +5,6 @@ import Img from '@/components/common/Img';
 import SaleBanner from '@/components/home/SaleBanner';
 import Hero from '@/components/home/Hero';
 import PrintParade from '@/components/home/PrintParade';
-import DiwaliNight from '@/components/home/DiwaliNight';
-import { isDiwaliSeason } from '@/utils/constants';
-import { useHampersLocked } from '@/utils/diwali';
 import Reveal from '@/components/common/Reveal';
 import TiltLink from '@/components/common/TiltLink';
 
@@ -31,7 +28,6 @@ const reviews = [
 ];
 
 export default function Home() {
-  const hampersLocked = useHampersLocked();
   return (
     <div className="min-h-screen" style={{ background: '#FDF6EC' }}>
 
@@ -117,8 +113,6 @@ export default function Home() {
         </div>
       </section>
 
-      {/* ── DIWALI NIGHT: light the diyas to unwrap the hampers (hides itself after the festive season) ── */}
-      {isDiwaliSeason() && <DiwaliNight />}
 
       {/* ── SALE BANNER WITH COUNTDOWN ── */}
       <SaleBanner />
@@ -143,7 +137,7 @@ export default function Home() {
 
           <div className="grid grid-cols-2 lg:grid-cols-5 gap-2.5 sm:gap-4">
             {[
-              { name: 'Diwali Hampers', sub: 'limited festive gifts', link: '/hampers', image: '/images/hampers/under-800/multipurpose-pouch-keychain/jungle-safari.png' },
+              { name: 'Gift Hampers', sub: 'gift-ready bundles', link: '/hampers', image: '/images/hampers/under-800/multipurpose-pouch-keychain/jungle-safari.png' },
               { name: 'All', sub: 'explore everything', link: '/products', image: '/images/products/foldable_travel_kit/Rainbow.jpg' },
               { name: 'Bags', sub: 'for little adventures', link: '/products?category=Bags', image: '/images/products/kids_bag/Beach.png' },
               { name: 'Organisers and Pouches', sub: 'pack like a pro', link: '/products?category=Organisers+and+Pouches', image: '/images/products/packing_cubes/Lion.jpg' },
@@ -152,12 +146,6 @@ export default function Home() {
               <Reveal key={name} delay={index * 80}>
               <TiltLink
                 to={link}
-                onClick={(e) => {
-                  // Hampers stay wrapped until the diyas are lit
-                  if (link !== '/hampers' || !hampersLocked) return;
-                  e.preventDefault();
-                  document.getElementById('diwali-night')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                }}
                 className="group relative block rounded-xl sm:rounded-2xl overflow-hidden"
                 style={{ aspectRatio: '3/4' }}
               >
