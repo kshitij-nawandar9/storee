@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight } from 'lucide-react';
-import { SALE_DISCOUNT, SALE_END_DATE, SALE_NAME, isSaleActive } from '@/utils/constants';
+import { SALE_DISCOUNT, SALE_EMOJI, SALE_END_DATE, SALE_NAME, SALE_PERIOD_LABEL, SALE_TAGLINE, isSaleActive } from '@/utils/constants';
 
 interface TimeLeft {
   days: number;
@@ -29,7 +29,7 @@ export default function SaleBanner() {
     return () => clearInterval(id);
   }, []);
 
-  // timeLeft turns null when the end date passes, so the banner hides without a reload.
+  // The 1s tick re-renders this, so the banner appears when the sale starts and hides when it ends, without a reload.
   if (!isSaleActive() || !timeLeft) return null;
 
   const discountPct = Math.round(SALE_DISCOUNT * 100);
@@ -50,7 +50,7 @@ export default function SaleBanner() {
     >
       <div className="max-w-2xl mx-auto px-4 text-center">
         <p className="font-hand text-sm sm:text-base mb-1" style={{ color: '#C4756E' }}>
-          🪔 {SALE_NAME} is on
+          {SALE_EMOJI} {SALE_TAGLINE}. {SALE_NAME} is on
         </p>
 
         <h2
@@ -65,7 +65,7 @@ export default function SaleBanner() {
         </h2>
 
         <p className="text-xs sm:text-sm mb-4" style={{ color: '#8a7e78', fontFamily: "'DM Sans', sans-serif" }}>
-          Every bag, pouch and kit, until Diwali. Gift hampers not included.
+          Every bag, pouch and kit, {SALE_PERIOD_LABEL}. Gift hampers not included.
         </p>
 
         <div className="flex flex-col sm:flex-row items-center justify-center gap-4 sm:gap-6">
