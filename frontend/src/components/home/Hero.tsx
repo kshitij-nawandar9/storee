@@ -7,7 +7,7 @@ import { useInView } from '@/hooks/useInView';
 import { SALE_DISCOUNT, SALE_EMOJI, SALE_NAME, getSalePrice, isSaleActive } from '@/utils/constants';
 import { useHampersLocked } from '@/utils/diwali';
 
-const WORDS = ['school runs', 'sleepovers', 'road trips', 'Diwali gifting', 'packing'];
+const WORDS = ['school runs', 'sleepovers', 'road trips', 'birthday gifting', 'packing'];
 
 // Hero showcase: real products, each opening its product page with that print selected
 const STACK = [
@@ -153,7 +153,7 @@ export default function Hero() {
               className="arrow-nudge inline-flex items-center gap-1.5 text-sm font-semibold"
               style={{ color: '#2a2220' }}
             >
-              <span className="squiggle-underline">Diwali hampers</span>
+              <span className="squiggle-underline">Gift hampers</span>
               <ArrowRight className="h-4 w-4 arrow-icon" style={{ color: '#C4756E' }} />
             </Link>
           </div>

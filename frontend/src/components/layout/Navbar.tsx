@@ -93,7 +93,7 @@ export default function Navbar() {
       }}
     >
       <span className="inline-flex items-center gap-1.5 transition-transform duration-200 group-hover/nav:-translate-y-0.5">
-        Diwali Hampers
+        Gift Hampers
         <span
           className="rounded-full px-1.5 py-0.5 text-[0.55rem] font-bold uppercase tracking-wide"
           style={{ background: hampersLocked ? '#2a2220' : '#C4756E', color: '#FDF6EC' }}
@@ -258,7 +258,7 @@ export default function Navbar() {
               {[
                 { to: '/', label: 'Home' },
                 { to: '/products', label: 'Shop' },
-                { to: '/hampers', label: hampersLocked ? 'Diwali Hampers · light the diyas to unlock 🪔' : 'Diwali Hampers' },
+                { to: '/hampers', label: hampersLocked ? 'Gift Hampers · light the diyas to unlock 🪔' : 'Gift Hampers' },
                 ...(isAuthenticated ? [{ to: '/orders', label: 'My Orders' }] : []),
                 ...(isAuthenticated && isAdmin
                   ? [
