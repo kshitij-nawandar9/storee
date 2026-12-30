@@ -29,20 +29,6 @@ export const isSaleActive = () => {
   );
 };
 
-// Last day to order and still receive it by Diwali, given the 7-9 working day dispatch.
-// The note is hidden automatically after this date.
-export const DIWALI_ORDER_BY_DATE = '2026-10-24T23:59:59+05:30';
-export const DIWALI_ORDER_BY_LABEL = '24 Oct';
-
-export const isBeforeDiwaliCutoff = () =>
-  Date.now() < new Date(DIWALI_ORDER_BY_DATE).getTime();
-
-// The festive "Diwali night" homepage section hides itself after this date.
-export const DIWALI_NIGHT_END_DATE = '2026-11-15T00:00:00+05:30';
-
-export const isDiwaliSeason = () =>
-  Date.now() < new Date(DIWALI_NIGHT_END_DATE).getTime();
-
 // The internal category keeps its original name because it is stored with orders.
 export const isHamperProduct = (product: Pick<Product, 'category'>) =>
   product.category === 'Rakhi Hampers';

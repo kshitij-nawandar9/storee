@@ -5,9 +5,6 @@ import Img from '@/components/common/Img';
 import SaleBanner from '@/components/home/SaleBanner';
 import Hero from '@/components/home/Hero';
 import PrintParade from '@/components/home/PrintParade';
-import DiwaliNight from '@/components/home/DiwaliNight';
-import { isDiwaliSeason } from '@/utils/constants';
-import { useHampersLocked } from '@/utils/diwali';
 import Reveal from '@/components/common/Reveal';
 import TiltLink from '@/components/common/TiltLink';
 
@@ -31,7 +28,6 @@ const reviews = [
 ];
 
 export default function Home() {
-  const hampersLocked = useHampersLocked();
   return (
     <div className="min-h-screen" style={{ background: '#FDF6EC' }}>
 
@@ -117,8 +113,6 @@ export default function Home() {
         </div>
       </section>
 
-      {/* ── DIWALI NIGHT: light the diyas to unwrap the hampers (hides itself after the festive season) ── */}
-      {isDiwaliSeason() && <DiwaliNight />}
 
       {/* ── SALE BANNER WITH COUNTDOWN ── */}
       <SaleBanner />
@@ -152,12 +146,6 @@ export default function Home() {
               <Reveal key={name} delay={index * 80}>
               <TiltLink
                 to={link}
-                onClick={(e) => {
-                  // Hampers stay wrapped until the diyas are lit
-                  if (link !== '/hampers' || !hampersLocked) return;
-                  e.preventDefault();
-                  document.getElementById('diwali-night')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                }}
                 className="group relative block rounded-xl sm:rounded-2xl overflow-hidden"
                 style={{ aspectRatio: '3/4' }}
               >

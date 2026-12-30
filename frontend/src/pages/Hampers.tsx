@@ -3,7 +3,7 @@ import { ArrowRight, Gift, Heart, PackageCheck, Sparkles, Truck } from 'lucide-r
 import Img from '@/components/common/Img';
 import HamperCard from '@/components/hamper/HamperCard';
 import { getRakhiHamperBySlug, RAKHI_BUDGETS, RAKHI_HAMPERS, type HamperBudget } from '@/data/hampers';
-import { DIWALI_ORDER_BY_LABEL, FREE_SHIPPING_MESSAGE, isBeforeDiwaliCutoff } from '@/utils/constants';
+import { FREE_SHIPPING_MESSAGE } from '@/utils/constants';
 
 type ActiveBudget = 'all' | HamperBudget;
 
@@ -56,12 +56,6 @@ export default function Hampers() {
               <p className="max-w-xl text-sm sm:text-base leading-relaxed mb-6" style={{ color: '#6b5f58' }}>
                 Gift-ready bundles with playful prints, useful bags and pouches, and personalised keychains in budget-friendly picks.
               </p>
-              {isBeforeDiwaliCutoff() && (
-                <p className="mb-6 -mt-2 inline-flex items-center gap-2 text-sm font-semibold" style={{ color: '#2a2220' }}>
-                  <Truck className="h-4 w-4 flex-shrink-0" style={{ color: '#C4756E' }} />
-                  Order by {DIWALI_ORDER_BY_LABEL} for Diwali delivery
-                </p>
-              )}
 
               <div className="flex flex-wrap gap-2 mb-7">
                 {RAKHI_BUDGETS.map((budget) => {

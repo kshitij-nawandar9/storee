@@ -5,7 +5,6 @@ import Img from '@/components/common/Img';
 import { PRODUCTS_DATA } from '@/data/products';
 import { useInView } from '@/hooks/useInView';
 import { SALE_DISCOUNT, SALE_EMOJI, SALE_NAME, getSalePrice, isSaleActive } from '@/utils/constants';
-import { useHampersLocked } from '@/utils/diwali';
 
 const WORDS = ['school runs', 'sleepovers', 'road trips', 'birthday gifting', 'packing'];
 
@@ -63,7 +62,6 @@ export default function Hero() {
   const shuffleTimer = useRef<number | undefined>(undefined);
   const { ref: sectionRef, inView } = useInView<HTMLElement>({ rootMargin: '0px' });
 
-  const hampersLocked = useHampersLocked();
   const saleOn = isSaleActive();
   const discountPct = Math.round(SALE_DISCOUNT * 100);
 
@@ -145,11 +143,6 @@ export default function Hero() {
             </Link>
             <Link
               to="/hampers"
-              onClick={(e) => {
-                if (!hampersLocked) return;
-                e.preventDefault();
-                document.getElementById('diwali-night')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-              }}
               className="arrow-nudge inline-flex items-center gap-1.5 text-sm font-semibold"
               style={{ color: '#2a2220' }}
             >
